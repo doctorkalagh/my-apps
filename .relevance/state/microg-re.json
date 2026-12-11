@@ -68,7 +68,7 @@
       "durationMs": 14191
     }
   ],
-  "targetVersion": "7.6.0",
+  "targetVersion": "7.6.1",
   "sourceCert": {
     "sha256": [
       "0b6c9515afb195fac59601696ba0a7907a0b217ccf720b43148427ccf64343e7"
@@ -91,6 +91,6 @@
   },
   "configHash": "4530bd9c31b2355e",
   "attention": null,
-  "checkedAt": "2026-12-10T20:20:02.289Z",
-  "latestAvailable": "7.6.0"
+  "checkedAt": "2026-12-11T21:30:08.377Z",
+  "latestAvailable": "7.6.1"
 }
