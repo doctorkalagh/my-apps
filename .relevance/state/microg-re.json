@@ -1,6 +1,6 @@
 {
   "appId": "microg-re",
-  "status": "ok",
+  "status": "building",
   "releases": [
     {
       "version": "7.6.1",
@@ -56,6 +56,13 @@
     }
   ],
   "history": [
+    {
+      "runId": 49400386303,
+      "version": "7.6.2",
+      "status": "running",
+      "at": "2026-12-14T21:44:14.904Z",
+      "trigger": "schedule"
+    },
     {
       "runId": 48879825099,
       "version": "7.6.1",
