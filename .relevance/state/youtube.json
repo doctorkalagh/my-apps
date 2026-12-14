@@ -311,12 +311,12 @@
   "patchVersion": "2.4.0",
   "attention": {
     "kind": "selection-changed",
-    "message": "Patches you picked are no longer offered by Morphe 2.5.0: Skip live Shorts",
-    "at": "2026-12-05T13:51:16.483Z",
+    "message": "Patches you picked are no longer offered by Morphe 2.6.0: Skip live Shorts",
+    "at": "2026-12-14T21:44:00.112Z",
     "details": [
       "Skip live Shorts"
     ]
   },
-  "checkedAt": "2026-12-05T13:51:16.483Z",
+  "checkedAt": "2026-12-14T21:44:00.112Z",
   "latestAvailable": "21.47.483-SECONDARY"
 }
