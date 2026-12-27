@@ -1,8 +1,8 @@
 // shared/types.ts
-var ENGINE_VERSION = "1.3.8";
+var ENGINE_VERSION = "1.6.0";
 
 // engine/build.ts
-import { copyFileSync, existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync3, renameSync, rmSync, statSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { copyFileSync as copyFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync4, readdirSync, readFileSync as readFileSync3, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { createHash as createHash2 } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { join as join2, resolve } from "node:path";
@@ -31,12 +31,52 @@ function compareVersions(a, b) {
   }
   return 0;
 }
-var sortVersionsDesc = (v) => [...new Set(v)].sort((a, b) => compareVersions(b, a));
+var sortVersionsDesc = (v) => [...new Set(v)].sort((a, b) => compareVersions(b, a)), MAX_CODE = 2147483647, ABOVE_PLAY = 2100000000;
+function nextVersionCode(patched, version, prev, now = Date.now()) {
+  let code = patched > ABOVE_PLAY ? ABOVE_PLAY + Math.floor((now - Date.UTC(2026, 0, 1)) / 60000) : patched;
+  if (!prev?.versionCode || compareVersions(version, prev.version) < 0)
+    return { code, reinstall: !1 };
+  if (code <= prev.versionCode && prev.versionCode < MAX_CODE)
+    code = prev.versionCode + 1;
+  return { code, reinstall: code < prev.versionCode };
+}
+function wouldDowngrade(st, target, hash, pin) {
+  let cur = st.current && (st.current.sourceVersion ?? st.current.version), plain = /^v?\d+(\.\d+)+$/i;
+  return Boolean(!pin && cur && target && st.configHash === hash && plain.test(cur) && plain.test(target) && compareVersions(target, cur) < 0);
+}
+var downgradeText = (name, target, st, tool) => `The newest ${name} that ${tool} supports and the source offers is now ${target}, older than the ${st.current.version} you have. Android doesn't install an older version over a newer one, so your last build stays. Updates resume by themselves once a newer version fits. To move to ${target} now, press Rebuild and uninstall the app before installing it.`, attemptKey = (target, available, patchVersion, hash) => [target ?? "", available && target ? available.includes(target) : "", patchVersion ?? "", hash].join("|");
+function heldBackText(kind) {
+  if (kind === "build-failed")
+    return "An update is available but its build is failing. This is the last good build.";
+  if (kind === "signature-changed")
+    return "An update was held back because it isn't signed by the app's usual developer key. This is the last good build.";
+  if (kind === "selection-changed")
+    return "An update changed the patch selection, and the owner is reviewing it.";
+  if (kind === "check-failed")
+    return "The app's source can't be reached at the moment, so updates may be late.";
+  return "There is no newer version that the patches support and the app's source offers. This is the last good build.";
+}
 function findPatch(index, name, pkg) {
   if (!index)
     return;
   let same = index.patches.filter((p) => p.name === name);
+  if (!same.length)
+    same = index.patches.filter((p) => p.name.toLowerCase() === name.toLowerCase());
   return same.find((p) => p.packages?.some((c) => c.packageName === pkg)) || same.find((p) => !p.packages || p.packages.length === 0) || same[0];
+}
+var RENAMED = {
+  "GmsCore support": { to: "MicroG support", note: "It now needs MicroG-RE 8, a separate app: install that on your phone before you update, or the app will not start properly." }
+};
+function renamedPatch(index, name, pkg) {
+  let r = RENAMED[name];
+  return r && !findPatch(index, name, pkg) && findPatch(index, r.to, pkg) ? r : null;
+}
+function missingText(index, missing, pkg) {
+  let notes = missing.flatMap((n) => {
+    let r = renamedPatch(index, n, pkg);
+    return r ? [` "${n}" is now called "${r.to}". ${r.note}`] : [];
+  });
+  return `Patches you picked are no longer offered by ${index.name} ${index.version}: ${missing.join(", ")}.${notes.join("")}`;
 }
 function versionsFor(p, pkg) {
   if (!p.packages || p.packages.length === 0)
@@ -100,32 +140,6 @@ function stableStringify(v) {
     return `[${v.map(stableStringify).join(",")}]`;
   let o = v;
   return `{${Object.keys(o).filter((k) => o[k] !== void 0).sort().map((k) => `${JSON.stringify(k)}:${stableStringify(o[k])}`).join(",")}}`;
-}
-function b64urlEncode(bytes) {
-  let s = "";
-  for (let b of bytes)
-    s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-function encodeRecipe(r) {
-  return b64urlEncode((/* @__PURE__ */ new TextEncoder()).encode(JSON.stringify(r)));
-}
-function recipeFromApp(app, patchSource) {
-  return {
-    v: 1,
-    name: app.name,
-    packageName: app.packageName,
-    source: app.source.type === "upload" ? { ...app.source } : { ...app.source },
-    tool: app.tool,
-    patchSource,
-    patches: app.patches,
-    customPatches: app.customPatches,
-    customize: {
-      name: app.customize.name,
-      packageName: app.customize.packageName,
-      iconEdit: app.customize.icon?.mode === "edit" ? app.customize.icon.edit : void 0
-    }
-  };
 }
 function formatBytes(n) {
   if (!n && n !== 0)
@@ -357,7 +371,8 @@ async function getDownload(src, version, ctx) {
 }
 
 // engine/patches.ts
-import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
+import { copyFileSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync2 } from "node:fs";
+import { dirname as dirname2 } from "node:path";
 
 // shared/patchlist.ts
 function fromPatchesList(j) {
@@ -517,7 +532,7 @@ async function ghApi(path, init = {}) {
     ...init,
     headers: {
       Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      ...env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {},
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "Relevance-Engine",
       ...init.body && typeof init.body === "string" ? { "Content-Type": "application/json" } : {},
@@ -643,12 +658,16 @@ async function resolveBundle(src) {
   throw Error(`Unsupported patch source URL: ${src.url}`);
 }
 var bundleCache = /* @__PURE__ */ new Map;
-async function fetchBundle(src) {
-  let b = await resolveBundle(src), cached = bundleCache.get(b.url);
+async function fetchBundle(src, known) {
+  let b = known || await resolveBundle(src), cached = bundleCache.get(b.url);
   if (cached)
     return { file: cached, version: b.version };
-  let ext = src.tool === "morphe" ? ".mpp" : ".rvp", file = `${WORK}/bundles/${(src.id || "custom").replace(/\W/g, "_")}-${bundleCache.size}${ext}`;
-  return info(`Downloading ${src.tool} patches ${b.version}`), await download(b.url, file), bundleCache.set(b.url, file), { file, version: b.version };
+  let ext = src.tool === "morphe" ? ".mpp" : ".rvp", file = `${WORK}/bundles/${(src.id || "custom").replace(/\W/g, "_")}-${bundleCache.size}${ext}`, own = REPO && b.url.startsWith(`https://raw.githubusercontent.com/${REPO}/HEAD/.relevance/patches/`) ? decodeURIComponent(b.url.split("/HEAD/")[1]) : "";
+  if (own && !own.split("/").includes("..") && existsSync2(own))
+    mkdirSync2(dirname2(file), { recursive: !0 }), copyFileSync(own, file);
+  else
+    info(`Downloading ${src.tool} patches ${b.version}`), await download(b.url, file);
+  return bundleCache.set(b.url, file), { file, version: b.version };
 }
 var cliCache = /* @__PURE__ */ new Map;
 async function fetchCli(tool) {
@@ -790,16 +809,30 @@ async function indexLsposed() {
   }
   return out;
 }
-async function loadIndex(src) {
+var indexCache = /* @__PURE__ */ new Map;
+function loadIndex(src) {
+  let key = `${src.id} ${src.url}`, p = indexCache.get(key);
+  if (!p)
+    p = readIndex(src), p.catch(() => indexCache.delete(key)), indexCache.set(key, p);
+  return p;
+}
+async function readIndex(src) {
   let local = `.relevance/index/${src.id}.json`;
   if (!src.builtin && existsSync2(local))
     return JSON.parse(readFileSync2(local, "utf8"));
-  try {
-    let r = await fetch(`${INDEX_BASE}/${src.id}.json`);
-    if (r.ok)
-      return await r.json();
-  } catch {}
-  return null;
+  for (let i = 0;src.builtin && i < 3; i++) {
+    if (i)
+      await new Promise((r) => setTimeout(r, 4000 * i));
+    try {
+      let r = await fetch(`${INDEX_BASE}/${src.id}.json`);
+      if (r.ok)
+        return await r.json();
+      log(`! The ${src.name} patch list responded ${r.status}`);
+    } catch (e) {
+      log(`! The ${src.name} patch list can't be reached: ${e.message}`);
+    }
+  }
+  return info(`Reading the patch list from the ${src.name} patches`), indexSource(src);
 }
 async function moduleApk(repoOrUrl, dest) {
   if (/\.apk(\?|$)/i.test(repoOrUrl))
@@ -820,7 +853,9 @@ async function notify(cfg, app, st) {
     "build-failed": "update build failed",
     "selection-changed": "your patch selection needs a review",
     "no-compatible-version": "no compatible version available",
-    "signature-changed": "the original app's signature doesn't match"
+    "signature-changed": "the original app's signature doesn't match",
+    "check-failed": "looking for updates fails",
+    reinstall: "uninstall once before updating"
   }, title = `${app.customize?.name || app.name}: ${what[att.kind] || "needs attention"}`, body = [
     att.message,
     "",
@@ -829,7 +864,7 @@ async function notify(cfg, app, st) {
     `- Open in Relevance: ${appUrl}`,
     `- Build log: ${runUrl}`,
     "",
-    "The last good build stays published until you act."
+    ...att.kind === "reinstall" ? [] : ["The last good build stays published until you act."]
   ].join(`
 `);
   if (n.issue)
@@ -861,13 +896,13 @@ async function notify(cfg, app, st) {
       warn(`Email notification not sent (${r?.status ?? "relay unavailable"})`);
   }
 }
-async function resolveIssues(app) {
+async function resolveIssues(app, why = "a new build was published successfully") {
   try {
     let existing = await ghApi(`/repos/${REPO}/issues?state=open&labels=relevance&per_page=50`), name = app.customize?.name || app.name;
     for (let i of existing.filter((i) => i.title.startsWith(`${name}:`)))
       await ghApi(`/repos/${REPO}/issues/${i.number}/comments`, {
         method: "POST",
-        body: JSON.stringify({ body: `Resolved — a new build was published successfully (run ${RUN_ID}).` })
+        body: JSON.stringify({ body: `Resolved — ${why} (run ${RUN_ID}).` })
       }), await ghApi(`/repos/${REPO}/issues/${i.number}`, { method: "PATCH", body: JSON.stringify({ state: "closed" }) });
   } catch {}
 }
@@ -875,6 +910,7 @@ async function resolveIssues(app) {
 // engine/axml.ts
 var ATTR = {
   label: 16842753,
+  versionCode: 16843291,
   name: 16842755,
   permission: 16842758,
   taskAffinity: 16842770,
@@ -1004,6 +1040,12 @@ function editManifest(input, edit) {
     }
     changes.push(`label → "${edit.label}" (${n} place${n === 1 ? "" : "s"})`);
   }
+  if (edit.versionCode !== void 0) {
+    let a = attr(manifest, ATTR.versionCode);
+    if (!a)
+      throw Error("The manifest has no version code");
+    changes.push(`version code ${a.data} → ${edit.versionCode}`), b.writeInt32LE(-1, a.off + 8), b[a.off + 15] = 16, b.writeUInt32LE(edit.versionCode, a.off + 16);
+  }
   let newPkg = edit.packageName;
   if (newPkg && newPkg !== oldPkg) {
     let absolute = (v) => v.startsWith(".") ? oldPkg + v : v.includes(".") ? v : `${oldPkg}.${v}`, components = /* @__PURE__ */ new Set(["application", "activity", "activity-alias", "service", "receiver", "provider", "instrumentation"]), classes = 0;
@@ -1059,48 +1101,158 @@ function editManifest(input, edit) {
   return out.writeUInt32LE(out.length, 4), { bytes: out, oldPackage: oldPkg, changes };
 }
 
-// engine/apkeep.ts
-import { chmodSync, createReadStream, existsSync as existsSync3, mkdirSync as mkdirSync2, readdirSync } from "node:fs";
+// engine/apkpure.ts
+import { createReadStream, mkdirSync as mkdirSync3, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-var VERSION = "1.1.0", SHA256 = "badd7ad9fa7d2f32abe01eaf33b7ff086361a95bbc000a33bf44b630d4bf2140", bin = null;
-async function sha256(file) {
-  let h = createHash("sha256");
+function decode(b) {
+  let out = /* @__PURE__ */ new Map, i = 0, varint = () => {
+    let r = 0;
+    for (let s = 0;; s += 7) {
+      if (i >= b.length)
+        throw Error("truncated");
+      let x = b[i++];
+      if (r += (x & 127) * 2 ** s, x < 128)
+        return r;
+    }
+  };
+  while (i < b.length) {
+    let tag = varint(), kind = tag & 7, v;
+    if (kind === 0)
+      v = varint();
+    else {
+      let n = kind === 2 ? varint() : kind === 1 ? 8 : kind === 5 ? 4 : NaN;
+      if (!(i + n <= b.length))
+        throw Error("truncated");
+      v = b.subarray(i, i + n), i += n;
+    }
+    let f = Math.floor(tag / 8);
+    out.set(f, [...out.get(f) || [], v]);
+  }
+  return out;
+}
+var all = (m, f) => (m?.get(f) || []).filter((v) => typeof v !== "number"), sub = (m, f) => all(m, f)[0] ? decode(all(m, f)[0]) : null, text = (m, f) => all(m, f)[0] ? (/* @__PURE__ */ new TextDecoder()).decode(all(m, f)[0]) : "";
+function parseListing(bytes, pkg) {
+  let out = [];
+  for (let raw of all(sub(sub(decode(bytes), 1), 7), 2)) {
+    let entry = decode(raw);
+    if (text(entry, 1) !== "version_list")
+      continue;
+    let app = sub(sub(entry, 3), 2), file = sub(app, 24), v = {
+      version: text(app, 6),
+      versionCode: text(app, 5),
+      cert: text(app, 7).toLowerCase(),
+      type: text(file, 8),
+      url: text(file, 9),
+      size: Number(file?.get(4)?.[0] || 0),
+      sha1: text(file, 3).toLowerCase(),
+      date: text(app, 36)
+    };
+    if (text(app, 4) === pkg && v.version && /^https:\/\//.test(v.url) && /^[0-9a-f]{40}$/.test(v.sha1))
+      out.push(v);
+  }
+  return out;
+}
+var cache = /* @__PURE__ */ new Map;
+function apkpureVariants(pkg) {
+  let p = cache.get(pkg);
+  if (!p)
+    p = fetchVariants(pkg), p.catch(() => cache.delete(pkg)), cache.set(pkg, p);
+  return p;
+}
+async function fetchVariants(pkg) {
+  let url = `https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=${encodeURIComponent(pkg)}`, headers = { "x-cv": "3172501", "x-sv": "36", "x-abis": "arm64-v8a,armeabi-v7a,armeabi,x86,x86_64", "x-gp": "1" };
+  for (let i = 0;; i++) {
+    let r = await fetch(url, { headers });
+    if (r.ok) {
+      let list = parseListing(new Uint8Array(await r.arrayBuffer()), pkg);
+      if (!list.length)
+        throw Error(`APKPure lists no versions for ${pkg}`);
+      return list;
+    }
+    if (i >= 2 || r.status < 500 && r.status !== 429)
+      throw Error(`APKPure's version list for ${pkg} responded ${r.status}`);
+    await new Promise((res) => setTimeout(res, 5000 * (i + 1)));
+  }
+}
+function regularVersions(list) {
+  let regular = list.filter((v) => !/-(SECONDARY|EXTENDED)$/.test(v));
+  return sortVersionsDesc(regular.length ? regular : list);
+}
+var apkpureVersions = async (pkg) => regularVersions((await apkpureVariants(pkg)).map((v) => v.version));
+async function remoteZipNames(url, size) {
+  let part = async (from, to) => {
+    let r = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } });
+    if (r.status !== 206)
+      return void await r.body?.cancel();
+    return Buffer.from(await r.arrayBuffer());
+  }, from = Math.max(0, size - 66000), tail = await part(from, size - 1), end = tail ? tail.lastIndexOf(Buffer.from([80, 75, 5, 6])) : -1;
+  if (!tail || end < 0)
+    return null;
+  let length = tail.readUInt32LE(end + 12), start = tail.readUInt32LE(end + 16);
+  if (start === 4294967295 || start + length > size)
+    return null;
+  let dir = start >= from ? tail.subarray(start - from) : await part(start, start + length - 1);
+  if (!dir)
+    return null;
+  let names = [];
+  for (let p = 0;p + 46 <= dir.length && dir.readUInt32LE(p) === 33639248; ) {
+    let n = dir.readUInt16LE(p + 28);
+    names.push(dir.toString("utf8", p + 46, p + 46 + n)), p += 46 + n + dir.readUInt16LE(p + 30) + dir.readUInt16LE(p + 32);
+  }
+  return names;
+}
+function abisOf(names) {
+  let found = names.map((n) => n.match(/^lib\/([^/]+)\//)?.[1] || n.match(/(?:^|[._/])(arm64_v8a|armeabi_v7a|armeabi|x86_64|x86)\.apk$/)?.[1]);
+  return [...new Set(found.filter((a) => !!a).map((a) => a.startsWith("x86") ? a : a.replace("_", "-")))];
+}
+function rankVariants(list, usualCert) {
+  let score = (v) => {
+    let a = v.abis || [], runs = !a.length || a.includes("arm64-v8a");
+    return [v.cert === usualCert, runs, !a.length || a.includes("armeabi-v7a"), v.type === "APK"].map(Number);
+  };
+  return [...list].sort((x, y) => {
+    let a = score(x), b = score(y);
+    for (let i = 0;i < a.length; i++)
+      if (a[i] !== b[i])
+        return b[i] - a[i];
+    return y.date.localeCompare(x.date);
+  });
+}
+function usualCert(list) {
+  let n = /* @__PURE__ */ new Map;
+  for (let v of list)
+    n.set(v.cert, (n.get(v.cert) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+}
+var checked = /* @__PURE__ */ new Map;
+function filesOf(pkg, version) {
+  let key = `${pkg}@${version}`, p = checked.get(key);
+  if (!p)
+    p = apkpureVariants(pkg).then((l) => Promise.all(l.filter((v) => v.version === version).map(async (v) => ({ ...v, abis: await remoteZipNames(v.url, v.size).then((n) => n && abisOf(n)) })))), p.catch(() => checked.delete(key)), checked.set(key, p);
+  return p;
+}
+async function runsOn64Bit(pkg, version) {
+  let cert = usualCert(await apkpureVariants(pkg)), files = await filesOf(pkg, version), own = files.filter((v) => v.cert === cert);
+  return (own.length ? own : files).some((v) => !v.abis?.length || v.abis.includes("arm64-v8a"));
+}
+async function apkpureDownload(pkg, version) {
+  let listing = await apkpureVariants(pkg), same = await filesOf(pkg, version);
+  if (!same.length)
+    throw Error(`APKPure doesn't offer ${pkg} ${version}`);
+  let [best] = rankVariants(same, usualCert(listing)), kind = best.abis?.length ? best.abis.join(", ") : best.abis ? "any processor" : "unknown processor";
+  if (info(`Downloading ${pkg} ${version} from APKPure (${best.type}, ${kind}${same.length > 1 ? `, best of ${same.length} files` : ""})`), best.abis?.length && !best.abis.includes("arm64-v8a"))
+    warn(`APKPure only has ${version} for ${best.abis.join(", ")}. Recent phones, which are 64-bit only, can't install it.`);
+  let dir = join(WORK, "apkpure");
+  mkdirSync3(dir, { recursive: !0 });
+  let file = join(dir, `${pkg}@${version}.${best.type.toLowerCase()}`);
+  await download(best.url, file);
+  let h = createHash("sha1");
   for await (let c of createReadStream(file))
     h.update(c);
-  return h.digest("hex");
-}
-async function apkeepBin() {
-  if (bin)
-    return bin;
-  let file = join(WORK, "tools", `apkeep-${VERSION}`);
-  if (!existsSync3(file))
-    info(`Downloading apkeep ${VERSION}`), await download(`https://github.com/EFForg/apkeep/releases/download/${VERSION}/apkeep-x86_64-unknown-linux-gnu`, file);
-  let got = await sha256(file);
-  if (got !== SHA256)
-    throw Error(`apkeep checksum mismatch (${got}); refusing to run it`);
-  return chmodSync(file, 493), bin = file, file;
-}
-var listCache = /* @__PURE__ */ new Map;
-async function apkeepVersions(pkg) {
-  if (listCache.has(pkg))
-    return listCache.get(pkg);
-  let line = (await run(await apkeepBin(), ["-l", "-a", pkg, "-d", "apk-pure", "-o", "output_format=json"], { quiet: !0 })).split(`
-`).find((l) => l.trim().startsWith("{")), app = (line ? JSON.parse(line) : null)?.apps?.[pkg];
-  if (!app || app.error)
-    throw Error(`APKPure has no listing for ${pkg}${app?.error ? ` (${app.error})` : ""}`);
-  let versions = sortVersionsDesc((app.available_versions || []).map((v) => String(v.version)));
-  if (!versions.length)
-    throw Error(`APKPure lists no versions for ${pkg}`);
-  return listCache.set(pkg, versions), versions;
-}
-async function apkeepDownload(pkg, version) {
-  let dir = join(WORK, "apkeep");
-  mkdirSync2(dir, { recursive: !0 }), info(`Downloading ${pkg} ${version} from APKPure with apkeep`), await run(await apkeepBin(), ["-a", `${pkg}@${version}`, "-d", "apk-pure", "-o", "acknowledge_dangers=true", dir]);
-  let file = readdirSync(dir).find((f) => f.startsWith(`${pkg}@${version}.`) && /\.(x?apk)$/i.test(f));
-  if (!file)
-    throw Error(`apkeep did not produce ${pkg} ${version}`);
-  return ok(`Got ${file}`), join(dir, file);
+  if (h.digest("hex") !== best.sha1)
+    throw rmSync(file), Error(`The download of ${pkg} ${version} is damaged: its checksum doesn't match APKPure's`);
+  return ok("The file matches the checksum APKPure lists"), file;
 }
 
 // engine/build.ts
@@ -1113,20 +1265,34 @@ function srcCtx() {
 }
 async function sourceVersions(app) {
   if (app.source.type === "apkpure") {
-    let versions = await apkeepVersions(apkpurePage(app.source.url).pkg);
+    let versions = await apkpureVersions(apkpurePage(app.source.url).pkg);
     return { versions, latest: versions[0] };
   }
   let si = await resolveSource(app.source, srcCtx());
   return { versions: si.versions, latest: si.latest || si.versions?.[0] };
 }
+async function chooseTarget(app, index, available, st) {
+  let patched = app.tool === "revanced" || app.tool === "morphe", t = pickTarget(patched ? index : null, app.packageName, patched ? app.patches : [], available, app.pin), current = st.current && (st.current.sourceVersion ?? st.current.version);
+  if (app.source.type !== "apkpure" || app.pin || !t.target || !available?.includes(t.target) || t.target === current)
+    return t;
+  let { pkg } = apkpurePage(app.source.url), fit = (t.supported || available).filter((v) => available.includes(v));
+  for (let v of sortVersionsDesc(fit).slice(0, 8)) {
+    if (!await runsOn64Bit(pkg, v))
+      continue;
+    if (v === t.target)
+      return t;
+    return { ...t, target: v, reason: `Newest supported version for 64-bit phones. The source has ${t.target} only for 32-bit ones, and recent phones can't install that` };
+  }
+  return t;
+}
 async function sourceDownload(app, version) {
   if (app.source.type === "apkpure") {
-    let pkg = apkpurePage(app.source.url).pkg, versions = await apkeepVersions(pkg), want = version || versions[0];
+    let pkg = apkpurePage(app.source.url).pkg, versions = await apkpureVersions(pkg), want = version || versions[0];
     if (!versions.includes(want))
       throw Object.assign(Error(`APKPure doesn't offer ${pkg} ${want}, which your patches need (newest there: ${versions[0]})`), {
         attention: "no-compatible-version"
       });
-    return { url: `apkeep:${pkg}@${want}`, fileName: `${pkg}.apk`, version: want };
+    return { url: `apkpure:${pkg}@${want}`, fileName: `${pkg}.apk`, version: want };
   }
   let dl = await getDownload(app.source, version, srcCtx());
   if (version && dl.version !== version && app.source.type === "fdroid")
@@ -1186,7 +1352,7 @@ function patchSourceFor(cfg, app) {
   return all.find((s) => s.id === app.patchSourceId && s.tool === app.tool) || all.find((s) => s.builtin && s.tool === app.tool) || null;
 }
 function buildTools() {
-  let sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT || "/usr/local/lib/android/sdk", dir = join2(sdk, "build-tools"), vers = readdirSync2(dir).sort((a, b) => b.localeCompare(a, void 0, { numeric: !0 }));
+  let sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT || "/usr/local/lib/android/sdk", dir = join2(sdk, "build-tools"), vers = readdirSync(dir).sort((a, b) => b.localeCompare(a, void 0, { numeric: !0 }));
   return join2(dir, vers[0]);
 }
 async function apkInfo(apk) {
@@ -1200,10 +1366,7 @@ async function plan(appId, opts) {
   info(`Planning build for ${app.name} (${app.packageName})`);
   let hash = await configHash(app), index = null, ps = patchSourceFor(cfg, app);
   if (ps && app.tool !== "lspatch")
-    if (index = await loadIndex(ps), index)
-      ok(`Loaded ${ps.name} patch index ${index.version} (${index.patches.length} patches)`);
-    else
-      warn(`No patch index for ${ps.name}; version selection falls back to the latest`);
+    index = await loadIndex(ps), ok(`Loaded ${ps.name} patch index ${index.version} (${index.patches.length} patches)`);
   let available = null;
   try {
     let sv = await sourceVersions(app);
@@ -1216,21 +1379,27 @@ async function plan(appId, opts) {
   if (index && app.tool !== "lspatch") {
     let missing = app.patches.filter((p) => !findPatch(index, p.name, app.packageName)).map((p) => p.name);
     if (missing.length)
-      throw Object.assign(Error(`Selected patches no longer exist in ${index.name} ${index.version}: ${missing.join(", ")}`), {
+      throw Object.assign(Error(missingText(index, missing, app.packageName)), {
         attention: "selection-changed"
       });
   }
-  let t = app.tool === "revanced" || app.tool === "morphe" ? pickTarget(index, app.packageName, app.patches, available, app.pin) : pickTarget(null, app.packageName, [], available, app.pin);
+  let t = await chooseTarget(app, index, available, opts.force ? { ...state, current: void 0 } : state);
   if (t.conflict)
     throw Object.assign(Error(t.reason), { attention: "no-compatible-version" });
   log(`Target version: ${t.target ?? "latest"} — ${t.reason}`);
-  let dl = await sourceDownload(app, t.target), version = dl.version || t.target, same = state.current && version && (state.current.sourceVersion ?? state.current.version) === version && state.configHash === hash && (!index || state.patchVersion === index.version), p = {
+  let attempt = (target) => writeJson(`${WORK}/attempt.json`, { key: attemptKey(target, available, index?.version, hash), version: target });
+  if (attempt(t.target), opts.trigger === "schedule" && !opts.force && wouldDowngrade(state, t.target, hash, app.pin))
+    throw Object.assign(Error(downgradeText(app.name, t.target, state, index?.name || "The source")), { attention: "no-compatible-version" });
+  let dl = await sourceDownload(app, t.target);
+  attempt(t.target || dl.version);
+  let version = dl.version || t.target, same = state.current && version && (state.current.sourceVersion ?? state.current.version) === version && state.configHash === hash && (!index || state.patchVersion === index.version), p = {
     appId,
     version: version || null,
     reason: t.reason,
     download: { url: dl.url, fileName: dl.fileName, version: dl.version },
     configHash: hash,
     patchVersion: index?.version,
+    bundleUrl: index?.bundleUrl,
     expectedSignatures: expectedSignatures(index, app.packageName),
     expectedFrom: index ? `${index.name} ${index.version}` : void 0,
     skip: Boolean(same && !opts.force),
@@ -1273,9 +1442,9 @@ async function fetchApk(appId) {
   if (!p.download)
     throw Error("Nothing to download");
   let raw = `${WORK}/download.bin`;
-  if (p.download.url.startsWith("apkeep:")) {
-    let [pkg, ver] = p.download.url.slice(7).split("@");
-    renameSync(await apkeepDownload(pkg, ver), raw);
+  if (p.download.url.startsWith("apkpure:")) {
+    let [pkg, ver] = p.download.url.slice(8).split("@");
+    renameSync(await apkpureDownload(pkg, ver), raw);
   } else {
     info(`Fetching ${app.name} ${p.version ?? ""} from ${new URL(p.download.url).host}`);
     let headers = {};
@@ -1290,11 +1459,11 @@ async function fetchApk(appId) {
     let bundle = `${WORK}/bundle.xapk`;
     renameSync(raw, bundle);
     let splits = `${WORK}/splits`;
-    rmSync(splits, { recursive: !0, force: !0 }), mkdirSync3(splits, { recursive: !0 }), await run("python3", ["-c", `import zipfile,sys
+    rmSync2(splits, { recursive: !0, force: !0 }), mkdirSync4(splits, { recursive: !0 }), await run("python3", ["-c", `import zipfile,sys
 z=zipfile.ZipFile(sys.argv[1])
 for n in z.namelist():
   if n.endswith(".apk"): z.extract(n, sys.argv[2])`, bundle, splits], { quiet: !0 });
-    let files = readdirSync2(splits, { recursive: !0 }).map(String).filter((f) => f.endsWith(".apk"));
+    let files = readdirSync(splits, { recursive: !0 }).map(String).filter((f) => f.endsWith(".apk"));
     if (!files.length)
       throw Error("The bundle contains no APKs");
     let sets = await Promise.all(files.map((f) => apkCerts(join2(splits, f))));
@@ -1314,7 +1483,7 @@ for n in z.namelist():
   }
   if (meta.packageName !== app.packageName)
     warn(`Package name ${meta.packageName} differs from the configured ${app.packageName}`);
-  if (await checkOriginal(app, p, certs), writeJson(`${WORK}/input.json`, meta), copyFileSync(input, `${WORK}/current.apk`), isBundle && !p.rebuild)
+  if (await checkOriginal(app, p, certs), writeJson(`${WORK}/input.json`, meta), copyFileSync2(input, `${WORK}/current.apk`), isBundle && !p.rebuild)
     info("A merged bundle has no valid signature — signing it with your key"), await sign(appId);
 }
 function optionArg(v) {
@@ -1351,7 +1520,7 @@ function solidPng(size, hex) {
 var DENSITIES = [["mdpi", 108], ["hdpi", 162], ["xhdpi", 216], ["xxhdpi", 324], ["xxxhdpi", 432]];
 async function resizePng(src, outs) {
   let file = `${WORK}/tools/Resize.java`;
-  mkdirSync3(`${WORK}/tools`, { recursive: !0 }), writeFileSync2(file, `import java.awt.*; import java.awt.image.*; import javax.imageio.ImageIO; import java.io.File;
+  mkdirSync4(`${WORK}/tools`, { recursive: !0 }), writeFileSync2(file, `import java.awt.*; import java.awt.image.*; import javax.imageio.ImageIO; import java.io.File;
 public class Resize { public static void main(String[] a) throws Exception {
   BufferedImage in = ImageIO.read(new File(a[0]));
   for (int i = 1; i + 1 < a.length; i += 2) {
@@ -1373,7 +1542,7 @@ async function brandWithPatches(app, index, selected) {
     if (!done.via.includes(name))
       done.via.push(name);
     return s;
-  }, brand = findPatch(index, "Custom branding", app.packageName), opts = brand?.options || [], nameKey = opts.find((o) => /name/i.test(o.key))?.key, iconKey = opts.find((o) => /custom ?icon/i.test(o.key))?.key, fg = c.icon?.path?.replace(/\.png$/, "-fg.png"), canIcon = Boolean(c.icon && iconKey && fg && existsSync4(fg)), chosen = selected.some((x) => x.name === "Custom branding"), appIconKey = opts.find((o) => /^appIcon$/i.test(o.key))?.key;
+  }, brand = findPatch(index, "Custom branding", app.packageName), opts = brand?.options || [], nameKey = opts.find((o) => /name/i.test(o.key))?.key, iconKey = opts.find((o) => /custom ?icon/i.test(o.key))?.key, fg = c.icon?.path?.replace(/\.png$/, "-fg.png"), canIcon = Boolean(c.icon && iconKey && fg && existsSync3(fg)), chosen = selected.some((x) => x.name === "Custom branding"), appIconKey = opts.find((o) => /^appIcon$/i.test(o.key))?.key;
   if (brand && chosen && !canIcon && !appIconKey && !(c.name && nameKey))
     return selected.splice(selected.findIndex((x) => x.name === "Custom branding"), 1), info("Skipping Custom branding: without a custom name or icon it would only replace the app icon"), done;
   if (brand && chosen && !canIcon && !appIconKey)
@@ -1390,10 +1559,10 @@ async function brandWithPatches(app, index, selected) {
       select("Custom branding").options[nameKey] = c.name, done.name = !0;
     if (canIcon) {
       let dir = `${WORK}/branding`;
-      rmSync(dir, { recursive: !0, force: !0 });
+      rmSync2(dir, { recursive: !0, force: !0 });
       let bg = readJson(c.icon.path.replace(/\.png$/, ".json"), {}).background || "#FFFFFF", jobs = [];
       for (let [d, px] of DENSITIES)
-        mkdirSync3(`${dir}/mipmap-${d}`, { recursive: !0 }), jobs.push(`${dir}/mipmap-${d}/${prefix}_adaptive_foreground_custom.png`, String(px)), writeFileSync2(`${dir}/mipmap-${d}/${prefix}_adaptive_background_custom.png`, solidPng(px, bg));
+        mkdirSync4(`${dir}/mipmap-${d}`, { recursive: !0 }), jobs.push(`${dir}/mipmap-${d}/${prefix}_adaptive_foreground_custom.png`, String(px)), writeFileSync2(`${dir}/mipmap-${d}/${prefix}_adaptive_background_custom.png`, solidPng(px, bg));
       await resizePng(fg, jobs);
       let s = select("Custom branding");
       if (s.options[iconKey] = resolve(dir), appIconKey)
@@ -1419,6 +1588,23 @@ async function brandWithPatches(app, index, selected) {
   }
   return done;
 }
+function patchArgs(tool, bundles) {
+  let args = [];
+  for (let b of bundles) {
+    args.push("-p", b.file, ...tool === "revanced" ? ["-b"] : []);
+    for (let p of b.patches) {
+      args.push("-e", p.name);
+      for (let [k, v] of Object.entries(p.options || {}))
+        if (v !== void 0 && v !== "" && v !== null)
+          args.push(`-O${k}=${optionArg(v)}`);
+    }
+  }
+  return args;
+}
+function notApplied(tool, output, wanted) {
+  let re = tool === "morphe" ? /^INFO: Applied: (.+?)\s*$/gm : /^INFO: "(.+)" succeeded\s*$/gm, done = new Set([...output.matchAll(re)].map((m) => m[1]));
+  return [...new Set(wanted)].filter((n) => !done.has(n.trim()));
+}
 async function patch(appId) {
   let cfg = loadConfig(), app = getApp(cfg, appId), p = loadPlan(), input = `${WORK}/current.apk`, out = `${WORK}/patched.apk`;
   if (app.tool === "none")
@@ -1435,8 +1621,8 @@ async function patch(appId) {
     if (!mods.length)
       warn("No Xposed modules selected; LSPatch will only add the loader");
     let outDir = `${WORK}/lspatch-out`;
-    rmSync(outDir, { recursive: !0, force: !0 }), await run("java", ["-jar", jar, input, "-l", "2", "-f", "-o", outDir, ...mods.flatMap((m) => ["-m", m])]);
-    let f = readdirSync2(outDir).find((n) => n.endsWith(".apk"));
+    rmSync2(outDir, { recursive: !0, force: !0 }), await run("java", ["-jar", jar, input, "-l", "2", "-f", "-o", outDir, ...mods.flatMap((m) => ["-m", m])]);
+    let f = readdirSync(outDir).find((n) => n.endsWith(".apk"));
     if (!f)
       throw Error("LSPatch produced no output");
     renameSync(join2(outDir, f), out);
@@ -1444,36 +1630,27 @@ async function patch(appId) {
     let ps = patchSourceFor(cfg, app);
     if (!ps)
       throw Error(`No ${app.tool} patch source configured`);
-    let cli = await fetchCli(app.tool), main = await fetchBundle(ps), bundles = [main.file];
+    let cli = await fetchCli(app.tool), main = await fetchBundle(ps, p.bundleUrl && p.patchVersion ? { url: p.bundleUrl, version: p.patchVersion } : void 0), bundles = [{ file: main.file, patches: [] }];
     for (let c of custom) {
-      let b = await fetchBundle({ tool: app.tool, url: c.url, id: c.id });
-      if (!bundles.includes(b.file))
-        bundles.push(b.file);
+      let { file } = await fetchBundle({ tool: app.tool, url: c.url, id: c.id }), b = bundles.find((x) => x.file === file);
+      if (!b)
+        bundles.push(b = { file, patches: [] });
+      b.patches.push(...((c.patchNames?.length) ? c.patchNames : [c.name]).map((name) => ({ name })));
     }
-    let args = ["-jar", cli, "patch"];
-    for (let b of bundles)
-      args.push("-p", b, ...app.tool === "revanced" ? ["-b"] : []);
-    args.push("--exclusive");
-    let selected = app.patches.map((x) => ({ name: x.name, options: { ...x.options || {} } })), handled = await brandWithPatches(app, await loadIndex(ps), selected);
-    for (let sel of selected) {
-      args.push("-e", sel.name);
-      for (let [k, v] of Object.entries(sel.options)) {
-        if (v === void 0 || v === "" || v === null)
-          continue;
-        args.push(`-O${k}=${optionArg(v)}`);
-      }
-    }
-    writeJson(`${WORK}/branding.json`, handled);
-    for (let c of custom)
-      for (let n of c.patchNames?.length ? c.patchNames : [c.name])
-        args.push("-e", n);
+    let index = await loadIndex(ps), selected = app.patches.map((x) => ({ name: findPatch(index, x.name, app.packageName)?.name ?? x.name, options: { ...x.options || {} } })), handled = await brandWithPatches(app, index, selected);
+    bundles[0].patches.unshift(...selected), writeJson(`${WORK}/branding.json`, handled);
+    let args = ["-jar", cli, "patch", ...patchArgs(app.tool, bundles), "--exclusive"], wanted = bundles.flatMap((b) => b.patches.map((x) => x.name));
     if (app.pin)
       args.push("-f");
-    args.push("-o", out, "-t", `${WORK}/tmp`, input), log(`Applying ${app.patches.length + custom.length} patches with ${ps.name} ${main.version}`), await run("java", args);
+    args.push("-o", out, "-t", `${WORK}/tmp`, input), log(`Applying ${wanted.length} patches with ${ps.name} ${main.version}`);
+    let missing = notApplied(app.tool, await run("java", args), wanted);
+    if (missing.length)
+      throw Error(`${missing.length} of ${wanted.length} patches were not applied: ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}`);
+    ok(`All ${wanted.length} patches applied`);
   }
-  if (!existsSync4(out))
+  if (!existsSync3(out))
     throw Error("Patching produced no APK");
-  ok(`Patched APK ready (${(statSync(out).size / 1048576).toFixed(1)} MB)`), copyFileSync(out, `${WORK}/current.apk`), writeJson(`${WORK}/patched.json`, { patchVersion: p.patchVersion });
+  ok(`Patched APK ready (${(statSync(out).size / 1048576).toFixed(1)} MB)`), copyFileSync2(out, `${WORK}/current.apk`), writeJson(`${WORK}/patched.json`, { patchVersion: p.patchVersion });
 }
 var xmlEscape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "\\'");
 function rewriteManifest(xml, opts) {
@@ -1507,16 +1684,37 @@ function rewriteManifest(xml, opts) {
   return m;
 }
 function invalidQualifierDirs(resDir) {
-  if (!existsSync4(resDir))
+  if (!existsSync3(resDir))
     return [];
-  return readdirSync2(resDir).filter((d) => d.split("-").slice(1).some((q) => /^(mcc|mnc)\d{4,}$/.test(q)));
+  return readdirSync(resDir).filter((d) => d.split("-").slice(1).some((q) => /^(mcc|mnc)\d{4,}$/.test(q)));
 }
 function dropConfigs(resDir, dirs) {
   if (!dirs.length)
     return;
   for (let d of dirs)
-    rmSync(join2(resDir, d), { recursive: !0, force: !0 });
+    rmSync2(join2(resDir, d), { recursive: !0, force: !0 });
   warn(`Dropped ${dirs.length} resource folder${dirs.length === 1 ? "" : "s"} for configurations no device can have (${dirs.slice(0, 4).join(", ")}${dirs.length > 4 ? ", …" : ""})`);
+}
+async function editCompiled(change) {
+  let apk = resolve(`${WORK}/current.apk`), tmp = `${WORK}/manifest-edit`;
+  rmSync2(tmp, { recursive: !0, force: !0 }), mkdirSync4(tmp, { recursive: !0 }), await run("python3", ["-I", "-c", 'import sys,zipfile;open(sys.argv[2],"wb").write(zipfile.ZipFile(sys.argv[1]).read("AndroidManifest.xml"))', apk, `${tmp}/AndroidManifest.xml`], { quiet: !0 });
+  let r = editManifest(readFileSync3(`${tmp}/AndroidManifest.xml`), change);
+  writeFileSync2(`${tmp}/AndroidManifest.xml`, r.bytes), await run("zip", ["-q", apk, "AndroidManifest.xml"], { cwd: tmp, quiet: !0 });
+  for (let ch of r.changes)
+    ok(ch.charAt(0).toUpperCase() + ch.slice(1));
+  return apkInfo(apk);
+}
+function lastBuild(appId, packageName) {
+  let cur = loadState(appId).current;
+  return cur?.apk.startsWith(`${packageName}_`) ? cur : null;
+}
+async function raiseVersionCode(appId) {
+  let meta = await apkInfo(`${WORK}/current.apk`), { code } = nextVersionCode(meta.versionCode, meta.versionName, lastBuild(appId, meta.packageName));
+  if (code === meta.versionCode)
+    return;
+  let after = await editCompiled({ versionCode: code });
+  if (after.versionCode !== code)
+    throw Error(`Manifest edit failed: version code is ${after.versionCode}, not ${code}`);
 }
 async function customize(appId) {
   let cfg = loadConfig(), app = getApp(cfg, appId), handled = readJson(`${WORK}/branding.json`, {}), all = app.customize || {}, c = { name: handled.name ? void 0 : all.name, packageName: handled.packageName ? void 0 : all.packageName, icon: handled.icon ? void 0 : all.icon };
@@ -1529,25 +1727,19 @@ async function customize(appId) {
     info(`${handled.via.join(" + ")} took care of part of it`);
   if (!c.icon) {
     info("Editing the compiled manifest (no decompile needed)");
-    let apk = resolve(`${WORK}/current.apk`), tmp = `${WORK}/manifest-edit`;
-    rmSync(tmp, { recursive: !0, force: !0 }), mkdirSync3(tmp, { recursive: !0 }), await run("python3", ["-I", "-c", 'import sys,zipfile;open(sys.argv[2],"wb").write(zipfile.ZipFile(sys.argv[1]).read("AndroidManifest.xml"))', apk, `${tmp}/AndroidManifest.xml`], { quiet: !0 });
-    let r = editManifest(readFileSync3(`${tmp}/AndroidManifest.xml`), { packageName: c.packageName, label: c.name });
-    writeFileSync2(`${tmp}/AndroidManifest.xml`, r.bytes), await run("zip", ["-q", apk, "AndroidManifest.xml"], { cwd: tmp, quiet: !0 });
-    for (let ch of r.changes)
-      ok(ch.charAt(0).toUpperCase() + ch.slice(1));
-    let after = await apkInfo(apk);
+    let after = await editCompiled({ packageName: c.packageName, label: c.name });
     if (c.packageName && after.packageName !== c.packageName)
       throw Error(`Manifest edit failed: package is ${after.packageName}`);
     return ok("Customized APK ready");
   }
   let apktool = await fetchCli("apktool"), dec = `${WORK}/decoded`;
-  rmSync(dec, { recursive: !0, force: !0 }), info("Decompiling resources (code stays untouched)"), await run("java", ["-jar", apktool, "d", "-f", "-s", "-o", dec, `${WORK}/current.apk`]);
+  rmSync2(dec, { recursive: !0, force: !0 }), info("Decompiling resources (code stays untouched)"), await run("java", ["-jar", apktool, "d", "-f", "-s", "-o", dec, `${WORK}/current.apk`]);
   let meta = readJson(`${WORK}/input.json`, { packageName: app.packageName }), manifestPath = join2(dec, "AndroidManifest.xml"), xml = readFileSync3(manifestPath, "utf8"), curPkg = xml.match(/<manifest\b[^>]*package="([^"]+)"/)?.[1] || meta.packageName, resDir = join2(dec, "res");
-  for (let d of existsSync4(resDir) ? readdirSync2(resDir) : []) {
+  for (let d of existsSync3(resDir) ? readdirSync(resDir) : []) {
     let dir = join2(resDir, d);
-    for (let f of readdirSync2(dir))
+    for (let f of readdirSync(dir))
       if (f.startsWith("relevance_icon"))
-        rmSync(join2(dir, f));
+        rmSync2(join2(dir, f));
       else if (d.startsWith("values") && f.endsWith(".xml") && f !== "public.xml") {
         let t = readFileSync3(join2(dir, f), "utf8"), n = t.replace(/^\s*<(color|drawable|mipmap)\s+name="relevance_icon[^"]*"[^>]*(?:\/>|>[^<]*<\/\1>)\s*$/gm, "");
         if (n !== t)
@@ -1556,14 +1748,14 @@ async function customize(appId) {
   }
   if (c.icon) {
     let iconFile = c.icon.path;
-    if (!existsSync4(iconFile))
+    if (!existsSync3(iconFile))
       throw Error(`Icon ${iconFile} not found in repository`);
     for (let d of ["mipmap-xxxhdpi", "mipmap-anydpi-v26", "values"])
-      mkdirSync3(join2(dec, "res", d), { recursive: !0 });
-    copyFileSync(iconFile, join2(dec, "res/mipmap-xxxhdpi/relevance_icon_legacy.png"));
+      mkdirSync4(join2(dec, "res", d), { recursive: !0 });
+    copyFileSync2(iconFile, join2(dec, "res/mipmap-xxxhdpi/relevance_icon_legacy.png"));
     let fg = iconFile.replace(/\.png$/, "-fg.png");
-    if (existsSync4(fg)) {
-      copyFileSync(fg, join2(dec, "res/mipmap-xxxhdpi/relevance_icon_fg.png"));
+    if (existsSync3(fg)) {
+      copyFileSync2(fg, join2(dec, "res/mipmap-xxxhdpi/relevance_icon_fg.png"));
       let bg = readJson(iconFile.replace(/\.png$/, ".json"), {}).background || "#FFFFFF";
       writeFileSync2(join2(dec, "res/values/relevance_icon.xml"), `<?xml version="1.0" encoding="utf-8"?>
 <resources>
@@ -1574,7 +1766,7 @@ async function customize(appId) {
   <background android:drawable="@color/relevance_icon_bg"/>
   <foreground android:drawable="@mipmap/relevance_icon_fg"/>
 </adaptive-icon>
-`), copyFileSync(iconFile, join2(dec, "res/mipmap-xxxhdpi/relevance_icon.png")), rmSync(join2(dec, "res/mipmap-xxxhdpi/relevance_icon_legacy.png"));
+`), copyFileSync2(iconFile, join2(dec, "res/mipmap-xxxhdpi/relevance_icon.png")), rmSync2(join2(dec, "res/mipmap-xxxhdpi/relevance_icon_legacy.png"));
     } else
       renameSync(join2(dec, "res/mipmap-xxxhdpi/relevance_icon_legacy.png"), join2(dec, "res/mipmap-xxxhdpi/relevance_icon.png"));
     ok("Installed the new launcher icon");
@@ -1593,13 +1785,13 @@ async function customize(appId) {
       throw e;
     dropConfigs(resDir, bad), info("Rebuilding APK again"), await run("java", ["-jar", apktool, "b", "-o", `${WORK}/customized.apk`, dec]);
   }
-  copyFileSync(`${WORK}/customized.apk`, `${WORK}/current.apk`), ok("Customized APK ready");
+  copyFileSync2(`${WORK}/customized.apk`, `${WORK}/current.apk`), ok("Customized APK ready");
 }
 async function sign(appId) {
   let bt = buildTools(), alias = loadConfig().settings.signing?.alias || env.RELEVANCE_KEY_ALIAS || "relevance", ks = `${WORK}/keystore.p12`;
   if (!env.RELEVANCE_KEYSTORE)
     throw Error("Signing key secret RELEVANCE_KEYSTORE is missing — open Relevance settings to set it up");
-  writeFileSync2(ks, Buffer.from(env.RELEVANCE_KEYSTORE, "base64"));
+  writeFileSync2(ks, Buffer.from(env.RELEVANCE_KEYSTORE, "base64")), await raiseVersionCode(appId);
   let aligned = `${WORK}/aligned.apk`, signed = `${WORK}/signed.apk`;
   info("Aligning"), await run(join2(bt, "zipalign"), ["-p", "-f", "4", `${WORK}/current.apk`, aligned], { quiet: !0 }), info("Signing with your repository key (v1 + v2 + v3)"), await run(join2(bt, "apksigner"), [
     "sign",
@@ -1624,7 +1816,7 @@ async function sign(appId) {
     aligned
   ]);
   let fp = (await run(join2(bt, "apksigner"), ["verify", "--print-certs", signed], { quiet: !0 })).match(/SHA-256 digest: ([0-9a-f]+)/)?.[1];
-  ok(`Signed${fp ? ` — certificate ${fp.slice(0, 16)}…` : ""}`), copyFileSync(signed, `${WORK}/current.apk`), rmSync(ks);
+  ok(`Signed${fp ? ` — certificate ${fp.slice(0, 16)}…` : ""}`), copyFileSync2(signed, `${WORK}/current.apk`), rmSync2(ks);
 }
 async function uploadAsset(uploadUrl, file, name) {
   let url = uploadUrl.replace(/\{.*\}$/, "") + `?name=${encodeURIComponent(name)}`, body = readFileSync3(file), r = await fetch(url, {
@@ -1644,25 +1836,26 @@ async function uploadAsset(uploadUrl, file, name) {
 async function publish(appId) {
   let cfg = loadConfig(), app = getApp(cfg, appId), p = loadPlan(), file = `${WORK}/current.apk`, meta = await apkInfo(file), size = statSync(file).size, sha256 = createHash2("sha256").update(readFileSync3(file)).digest("hex"), tag = `${app.id}-${meta.versionName.replace(/[^\w.-]/g, "_")}-${p.configHash.slice(0, 6)}`, apkName = `${meta.packageName}_${meta.versionCode}_${p.configHash.slice(0, 6)}.apk`;
   info(`Publishing ${apkName} as release ${tag}`);
-  let rel;
+  let before = lastBuild(appId, meta.packageName), reinstall = Boolean(before?.versionCode && meta.versionCode < before.versionCode), patchList = app.tool === "none" ? [] : app.patches.map((x) => `- ${x.name}`), body = [
+    `Built by Relevance from ${app.source.type} — ${app.tool === "none" ? "unmodified" : `patched with ${app.tool}`}.`,
+    "",
+    ...reinstall ? ["**Uninstall the app before you install this build.** Its version number is lower than the last one, so Android refuses it as an update.", ""] : [],
+    ...patchList.length ? ["**Patches**", ...patchList, ""] : [],
+    `SHA-256: \`${sha256}\``
+  ].join(`
+`), rel;
   try {
     rel = await ghApi(`/repos/${REPO}/releases/tags/${encodeURIComponent(tag)}`);
     for (let a of rel.assets)
       await ghApi(`/repos/${REPO}/releases/assets/${a.id}`, { method: "DELETE" });
+    await ghApi(`/repos/${REPO}/releases/${rel.id}`, { method: "PATCH", body: JSON.stringify({ body }) });
   } catch {
-    let patchList = app.tool === "none" ? [] : app.patches.map((x) => `- ${x.name}`);
     rel = await ghApi(`/repos/${REPO}/releases`, {
       method: "POST",
       body: JSON.stringify({
         tag_name: tag,
         name: `${app.customize?.name || app.name} ${meta.versionName}`,
-        body: [
-          `Built by Relevance from ${app.source.type} — ${app.tool === "none" ? "unmodified" : `patched with ${app.tool}`}.`,
-          "",
-          ...patchList.length ? ["**Patches**", ...patchList, ""] : [],
-          `SHA-256: \`${sha256}\``
-        ].join(`
-`),
+        body,
         make_latest: "false"
       })
     });
@@ -1683,12 +1876,16 @@ async function publish(appId) {
     patchVersion: p.patchVersion,
     sourceVersion: p.version || meta.versionName
   }, started = new Date(p.startedAt).getTime();
-  await updateState(appId, (s) => {
-    s.status = "ok", s.current = entry, s.configHash = p.configHash, s.patchVersion = p.patchVersion, s.attention = null, s.releases = [entry, ...(s.releases || []).filter((r) => r.tag !== tag)];
+  return await updateState(appId, (s) => {
+    s.status = "ok", s.current = entry, s.configHash = p.configHash, s.patchVersion = p.patchVersion, s.attention = null, delete s.notice, delete s.failed, s.releases = [entry, ...(s.releases || []).filter((r) => r.tag !== tag)];
     let h = s.history.find((x) => x.runId === RUN_ID);
     if (h)
       Object.assign(h, { status: "success", version: meta.versionName, durationMs: Date.now() - started });
-  }, `relevance: published ${app.name} ${meta.versionName}`), ok(`${app.customize?.name || app.name} ${meta.versionName} is live`);
+  }, `relevance: published ${app.name} ${meta.versionName}`), ok(`${app.customize?.name || app.name} ${meta.versionName} is live`), { reinstall };
+}
+async function tellReinstall(appId) {
+  let cfg = loadConfig(), app = getApp(cfg, appId), st = loadState(appId), name = app.customize?.name || app.name, message = `${name} ${st.current?.version} is published, but phones that have the last build can't update to it: that one had a higher version number. Uninstall ${name} once and install it again. Later updates install normally.`;
+  await notify(cfg, app, { ...st, attention: { kind: "reinstall", message, at: (/* @__PURE__ */ new Date()).toISOString() } });
 }
 async function finishSkipped(appId) {
   await updateState(appId, (s) => {
@@ -1709,8 +1906,10 @@ async function fail(appId, opts) {
     }, "relevance: build cancelled");
     return;
   }
-  let kind = err.attention || "build-failed", version = p?.version || void 0, st = await updateState(appId, (s) => {
-    s.status = kind === "build-failed" ? "failed" : "needs-review", s.attention = {
+  let kind = err.attention || "build-failed", attempt = readJson(`${WORK}/attempt.json`, {}), version = p?.version || attempt.version || void 0, notice = `${kind}:${version || ""}`, known = loadState(appId).notice === notice, st = await updateState(appId, (s) => {
+    if (s.status = kind === "build-failed" ? "failed" : "needs-review", s.notice = notice, attempt.key)
+      s.failed = { key: attempt.key, kind, count: (s.failed?.key === attempt.key ? s.failed.count : 0) + 1 };
+    s.attention = {
       kind,
       message: kind === "build-failed" ? `Building ${version ? "version " + version : "the update"} failed${err.step ? ` during "${err.step}"` : ""}. The last good build stays published.` : message,
       at: (/* @__PURE__ */ new Date()).toISOString(),
@@ -1723,7 +1922,7 @@ async function fail(appId, opts) {
     else
       s.history.unshift({ runId: RUN_ID, status: "failure", at: (/* @__PURE__ */ new Date()).toISOString(), trigger: "manual", error: message, version });
   }, `relevance: ${app?.name || appId} needs attention`);
-  if (app)
+  if (app && !known)
     await notify(cfg, app, st);
 }
 function recordError(step, e) {
@@ -1732,7 +1931,7 @@ function recordError(step, e) {
 }
 
 // engine/check.ts
-import { writeFileSync as writeFileSync3, mkdirSync as mkdirSync4 } from "node:fs";
+import { writeFileSync as writeFileSync3, mkdirSync as mkdirSync5 } from "node:fs";
 async function indexCustomSources() {
   let cfg = loadConfig();
   for (let src of cfg.patchSources.filter((s) => !s.builtin))
@@ -1740,13 +1939,13 @@ async function indexCustomSources() {
       info(`Indexing ${src.name}`);
       let idx = await indexSource(src);
       await putFile(`.relevance/index/${src.id}.json`, () => JSON.stringify(idx, null, 1) + `
-`, `relevance: index ${src.name} ${idx.version}`), mkdirSync4(".relevance/index", { recursive: !0 }), writeFileSync3(`.relevance/index/${src.id}.json`, JSON.stringify(idx)), ok(`${src.name}: ${idx.patches.length} patches (${idx.version})`);
+`, `relevance: index ${src.name} ${idx.version}`), mkdirSync5(".relevance/index", { recursive: !0 }), writeFileSync3(`.relevance/index/${src.id}.json`, JSON.stringify(idx)), ok(`${src.name}: ${idx.patches.length} patches (${idx.version})`);
     } catch (e) {
       warn(`Could not index ${src.name}: ${shortErr(e)}`);
     }
 }
 async function indexBuiltin(outDir) {
-  mkdirSync4(outDir, { recursive: !0 });
+  mkdirSync5(outDir, { recursive: !0 });
   for (let src of BUILTIN_SOURCES)
     try {
       let idx = await indexSource(src);
@@ -1754,6 +1953,17 @@ async function indexBuiltin(outDir) {
     } catch (e) {
       warn(`Could not index ${src.name}: ${shortErr(e)}`);
     }
+}
+var GIVE_UP_AFTER = 3, TELL_AFTER = 259200000;
+async function hold(cfg, app, kind, what, message, details) {
+  warn(`${app.name}: ${message}`);
+  let notice = `${kind}:${what}`;
+  if (loadState(app.id).notice === notice)
+    return;
+  let st = await updateState(app.id, (s) => {
+    s.status = "needs-review", s.notice = notice, s.attention = { kind, message, at: (/* @__PURE__ */ new Date()).toISOString(), details };
+  }, `relevance: ${app.name} needs attention`);
+  await notify(cfg, app, st);
 }
 async function checkUpdates(only) {
   await indexCustomSources();
@@ -1770,14 +1980,8 @@ async function checkUpdates(only) {
       if (index) {
         let missing = app.patches.filter((p) => !findPatch(index, p.name, app.packageName)).map((p) => p.name);
         if (missing.length) {
-          let msg = `Patches you picked are no longer offered by ${index.name} ${index.version}: ${missing.join(", ")}`;
-          if (st.attention?.message !== msg) {
-            let s2 = await updateState(app.id, (s) => {
-              s.status = "needs-review", s.attention = { kind: "selection-changed", message: msg, at: (/* @__PURE__ */ new Date()).toISOString(), details: missing }, s.checkedAt = (/* @__PURE__ */ new Date()).toISOString();
-            }, `relevance: ${app.name} needs a review`);
-            await notify(cfg, app, s2);
-          }
-          warn(msg);
+          let msg = missingText(index, missing, app.packageName);
+          await hold(cfg, app, "selection-changed", missing.join(", "), msg, missing);
           continue;
         }
       }
@@ -1786,24 +1990,41 @@ async function checkUpdates(only) {
         let sv = await sourceVersions(app);
         available = sv.versions, latest = sv.latest;
       }
-      let t = pickTarget(app.tool === "revanced" || app.tool === "morphe" ? index : null, app.packageName, app.patches, available, app.pin), target = t.target;
+      let t = await chooseTarget(app, index, available, st), target = t.target;
       if (!target && auto)
         target = (await sourceDownload(app, null)).version || null;
       let changed = !st.current || st.configHash !== hash || index && st.patchVersion !== index.version || auto && target && target !== (st.current.sourceVersion ?? st.current.version);
       if (await updateState(app.id, (s) => {
-        s.checkedAt = (/* @__PURE__ */ new Date()).toISOString(), s.latestAvailable = latest, s.targetVersion = target || void 0;
-      }, `relevance: checked ${app.name}`), t.conflict) {
-        warn(`${app.name}: ${t.reason}`);
+        if (s.checkedAt = (/* @__PURE__ */ new Date()).toISOString(), s.latestAvailable = latest, s.targetVersion = target || void 0, delete s.checkFailingSince, s.attention && (!changed && !t.conflict || s.attention.kind === "check-failed"))
+          s.attention = null, s.status = s.current ? "ok" : "never", delete s.notice;
+      }, `relevance: checked ${app.name}`), st.attention && !changed && !t.conflict)
+        await resolveIssues(app, "the app is up to date again");
+      if (t.conflict) {
+        await hold(cfg, app, "no-compatible-version", "conflict", `${t.reason}, so there is nothing to update to.`);
         continue;
       }
-      if (changed && st.status !== "failed")
-        log(`→ ${app.name}: build ${target ?? "latest"} (current ${st.current?.version ?? "none"})`), toBuild.push(app.id);
-      else if (changed && st.status === "failed" && st.attention?.version !== target)
-        log(`→ ${app.name}: new version ${target} after a failed build — retrying`), toBuild.push(app.id);
+      if (changed && wouldDowngrade(st, target, hash, app.pin)) {
+        await hold(cfg, app, "no-compatible-version", target, downgradeText(app.name, target, st, index?.name || "The source"));
+        continue;
+      }
+      if (changed && target && available && !available.includes(target) && ["apkpure", "fdroid"].includes(app.source.type)) {
+        await hold(cfg, app, "no-compatible-version", target, `${index?.name || "Your setup"} needs ${app.name} ${target}, which the source doesn't offer. The build starts by itself once it does.`);
+        continue;
+      }
+      let f = st.failed, repeat = f?.key === attemptKey(target, available, index?.version, hash);
+      if (changed && repeat && (f.kind !== "build-failed" || f.count >= GIVE_UP_AFTER))
+        warn(`${app.name}: building ${target ?? "the latest version"} failed before and nothing changed since`);
+      else if (changed)
+        log(`→ ${app.name}: build ${target ?? "latest"} (current ${st.current?.version ?? "none"})${repeat ? ", trying again after a failed build" : ""}`), toBuild.push(app.id);
       else
         ok(`${app.name} is up to date (${st.current?.version ?? "—"})`);
     } catch (e) {
       warn(`${app.name}: ${shortErr(e)}`);
+      let since = st.checkFailingSince || (/* @__PURE__ */ new Date()).toISOString();
+      if (!st.checkFailingSince)
+        await updateState(app.id, (s) => void (s.checkFailingSince = since), `relevance: could not check ${app.name}`);
+      else if (Date.now() - Date.parse(since) >= TELL_AFTER)
+        await hold(cfg, app, "check-failed", since, `Looking for updates has failed since ${since.slice(0, 10)}: ${shortErr(e)}`);
     }
   }
   for (let id of toBuild)
@@ -1817,8 +2038,6 @@ async function checkUpdates(only) {
 
 // shared/companions.ts
 function companionIcon(app) {
-  if (app.packageName !== "app.revanced.android.gms")
-    return;
   if (/MorpheApp\/MicroG-RE/i.test(app.source.url))
     return "https://raw.githubusercontent.com/MorpheApp/MicroG-RE/main/play-services-core/src/main/res/mipmap-xxxhdpi/ic_app.png";
   if (/ReVanced\/GmsCore/i.test(app.source.url))
@@ -1827,1156 +2046,35 @@ function companionIcon(app) {
 }
 
 // engine/site.ts
-import { copyFileSync as copyFileSync2, existsSync as existsSync5, mkdirSync as mkdirSync5, readdirSync as readdirSync3, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
+import { copyFileSync as copyFileSync3, existsSync as existsSync4, mkdirSync as mkdirSync6, readdirSync as readdirSync2, rmSync as rmSync3, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
 import { join as join3 } from "node:path";
 
-// node_modules/qrcode-generator/dist/qrcode.mjs
-var qrcode = function(typeNumber, errorCorrectionLevel) {
-  let _typeNumber = typeNumber, _errorCorrectionLevel = QRErrorCorrectionLevel[errorCorrectionLevel], _modules = null, _moduleCount = 0, _dataCache = null, _dataList = [], _this = {}, makeImpl = function(test, maskPattern) {
-    if (_moduleCount = _typeNumber * 4 + 17, _modules = function(moduleCount) {
-      let modules = Array(moduleCount);
-      for (let row = 0;row < moduleCount; row += 1) {
-        modules[row] = Array(moduleCount);
-        for (let col = 0;col < moduleCount; col += 1)
-          modules[row][col] = null;
-      }
-      return modules;
-    }(_moduleCount), setupPositionProbePattern(0, 0), setupPositionProbePattern(_moduleCount - 7, 0), setupPositionProbePattern(0, _moduleCount - 7), setupPositionAdjustPattern(), setupTimingPattern(), setupTypeInfo(test, maskPattern), _typeNumber >= 7)
-      setupTypeNumber(test);
-    if (_dataCache == null)
-      _dataCache = createData(_typeNumber, _errorCorrectionLevel, _dataList);
-    mapData(_dataCache, maskPattern);
-  }, setupPositionProbePattern = function(row, col) {
-    for (let r = -1;r <= 7; r += 1) {
-      if (row + r <= -1 || _moduleCount <= row + r)
-        continue;
-      for (let c = -1;c <= 7; c += 1) {
-        if (col + c <= -1 || _moduleCount <= col + c)
-          continue;
-        if (0 <= r && r <= 6 && (c == 0 || c == 6) || 0 <= c && c <= 6 && (r == 0 || r == 6) || 2 <= r && r <= 4 && 2 <= c && c <= 4)
-          _modules[row + r][col + c] = !0;
-        else
-          _modules[row + r][col + c] = !1;
-      }
-    }
-  }, getBestMaskPattern = function() {
-    let minLostPoint = 0, pattern = 0;
-    for (let i = 0;i < 8; i += 1) {
-      makeImpl(!0, i);
-      let lostPoint = QRUtil.getLostPoint(_this);
-      if (i == 0 || minLostPoint > lostPoint)
-        minLostPoint = lostPoint, pattern = i;
-    }
-    return pattern;
-  }, setupTimingPattern = function() {
-    for (let r = 8;r < _moduleCount - 8; r += 1) {
-      if (_modules[r][6] != null)
-        continue;
-      _modules[r][6] = r % 2 == 0;
-    }
-    for (let c = 8;c < _moduleCount - 8; c += 1) {
-      if (_modules[6][c] != null)
-        continue;
-      _modules[6][c] = c % 2 == 0;
-    }
-  }, setupPositionAdjustPattern = function() {
-    let pos = QRUtil.getPatternPosition(_typeNumber);
-    for (let i = 0;i < pos.length; i += 1)
-      for (let j = 0;j < pos.length; j += 1) {
-        let row = pos[i], col = pos[j];
-        if (_modules[row][col] != null)
-          continue;
-        for (let r = -2;r <= 2; r += 1)
-          for (let c = -2;c <= 2; c += 1)
-            if (r == -2 || r == 2 || c == -2 || c == 2 || r == 0 && c == 0)
-              _modules[row + r][col + c] = !0;
-            else
-              _modules[row + r][col + c] = !1;
-      }
-  }, setupTypeNumber = function(test) {
-    let bits = QRUtil.getBCHTypeNumber(_typeNumber);
-    for (let i = 0;i < 18; i += 1) {
-      let mod = !test && (bits >> i & 1) == 1;
-      _modules[Math.floor(i / 3)][i % 3 + _moduleCount - 8 - 3] = mod;
-    }
-    for (let i = 0;i < 18; i += 1) {
-      let mod = !test && (bits >> i & 1) == 1;
-      _modules[i % 3 + _moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
-    }
-  }, setupTypeInfo = function(test, maskPattern) {
-    let data = _errorCorrectionLevel << 3 | maskPattern, bits = QRUtil.getBCHTypeInfo(data);
-    for (let i = 0;i < 15; i += 1) {
-      let mod = !test && (bits >> i & 1) == 1;
-      if (i < 6)
-        _modules[i][8] = mod;
-      else if (i < 8)
-        _modules[i + 1][8] = mod;
-      else
-        _modules[_moduleCount - 15 + i][8] = mod;
-    }
-    for (let i = 0;i < 15; i += 1) {
-      let mod = !test && (bits >> i & 1) == 1;
-      if (i < 8)
-        _modules[8][_moduleCount - i - 1] = mod;
-      else if (i < 9)
-        _modules[8][15 - i - 1 + 1] = mod;
-      else
-        _modules[8][15 - i - 1] = mod;
-    }
-    _modules[_moduleCount - 8][8] = !test;
-  }, mapData = function(data, maskPattern) {
-    let inc = -1, row = _moduleCount - 1, bitIndex = 7, byteIndex = 0, maskFunc = QRUtil.getMaskFunction(maskPattern);
-    for (let col = _moduleCount - 1;col > 0; col -= 2) {
-      if (col == 6)
-        col -= 1;
-      while (!0) {
-        for (let c = 0;c < 2; c += 1)
-          if (_modules[row][col - c] == null) {
-            let dark = !1;
-            if (byteIndex < data.length)
-              dark = (data[byteIndex] >>> bitIndex & 1) == 1;
-            if (maskFunc(row, col - c))
-              dark = !dark;
-            if (_modules[row][col - c] = dark, bitIndex -= 1, bitIndex == -1)
-              byteIndex += 1, bitIndex = 7;
-          }
-        if (row += inc, row < 0 || _moduleCount <= row) {
-          row -= inc, inc = -inc;
-          break;
-        }
-      }
-    }
-  }, createBytes = function(buffer, rsBlocks) {
-    let offset = 0, maxDcCount = 0, maxEcCount = 0, dcdata = Array(rsBlocks.length), ecdata = Array(rsBlocks.length);
-    for (let r = 0;r < rsBlocks.length; r += 1) {
-      let dcCount = rsBlocks[r].dataCount, ecCount = rsBlocks[r].totalCount - dcCount;
-      maxDcCount = Math.max(maxDcCount, dcCount), maxEcCount = Math.max(maxEcCount, ecCount), dcdata[r] = Array(dcCount);
-      for (let i = 0;i < dcdata[r].length; i += 1)
-        dcdata[r][i] = 255 & buffer.getBuffer()[i + offset];
-      offset += dcCount;
-      let rsPoly = QRUtil.getErrorCorrectPolynomial(ecCount), modPoly = qrPolynomial(dcdata[r], rsPoly.getLength() - 1).mod(rsPoly);
-      ecdata[r] = Array(rsPoly.getLength() - 1);
-      for (let i = 0;i < ecdata[r].length; i += 1) {
-        let modIndex = i + modPoly.getLength() - ecdata[r].length;
-        ecdata[r][i] = modIndex >= 0 ? modPoly.getAt(modIndex) : 0;
-      }
-    }
-    let totalCodeCount = 0;
-    for (let i = 0;i < rsBlocks.length; i += 1)
-      totalCodeCount += rsBlocks[i].totalCount;
-    let data = Array(totalCodeCount), index = 0;
-    for (let i = 0;i < maxDcCount; i += 1)
-      for (let r = 0;r < rsBlocks.length; r += 1)
-        if (i < dcdata[r].length)
-          data[index] = dcdata[r][i], index += 1;
-    for (let i = 0;i < maxEcCount; i += 1)
-      for (let r = 0;r < rsBlocks.length; r += 1)
-        if (i < ecdata[r].length)
-          data[index] = ecdata[r][i], index += 1;
-    return data;
-  }, createData = function(typeNumber, errorCorrectionLevel, dataList) {
-    let rsBlocks = QRRSBlock.getRSBlocks(typeNumber, errorCorrectionLevel), buffer = qrBitBuffer();
-    for (let i = 0;i < dataList.length; i += 1) {
-      let data = dataList[i];
-      buffer.put(data.getMode(), 4), buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber)), data.write(buffer);
-    }
-    let totalDataCount = 0;
-    for (let i = 0;i < rsBlocks.length; i += 1)
-      totalDataCount += rsBlocks[i].dataCount;
-    if (buffer.getLengthInBits() > totalDataCount * 8)
-      throw "code length overflow. (" + buffer.getLengthInBits() + ">" + totalDataCount * 8 + ")";
-    if (buffer.getLengthInBits() + 4 <= totalDataCount * 8)
-      buffer.put(0, 4);
-    while (buffer.getLengthInBits() % 8 != 0)
-      buffer.putBit(!1);
-    while (!0) {
-      if (buffer.getLengthInBits() >= totalDataCount * 8)
-        break;
-      if (buffer.put(236, 8), buffer.getLengthInBits() >= totalDataCount * 8)
-        break;
-      buffer.put(17, 8);
-    }
-    return createBytes(buffer, rsBlocks);
-  };
-  _this.addData = function(data, mode) {
-    mode = mode || "Byte";
-    let newData = null;
-    switch (mode) {
-      case "Numeric":
-        newData = qrNumber(data);
-        break;
-      case "Alphanumeric":
-        newData = qrAlphaNum(data);
-        break;
-      case "Byte":
-        newData = qr8BitByte(data);
-        break;
-      case "Kanji":
-        newData = qrKanji(data);
-        break;
-      default:
-        throw "mode:" + mode;
-    }
-    _dataList.push(newData), _dataCache = null;
-  }, _this.isDark = function(row, col) {
-    if (row < 0 || _moduleCount <= row || col < 0 || _moduleCount <= col)
-      throw row + "," + col;
-    return _modules[row][col];
-  }, _this.getModuleCount = function() {
-    return _moduleCount;
-  }, _this.make = function() {
-    if (_typeNumber < 1) {
-      let typeNumber = 1;
-      for (;typeNumber < 40; typeNumber++) {
-        let rsBlocks = QRRSBlock.getRSBlocks(typeNumber, _errorCorrectionLevel), buffer = qrBitBuffer();
-        for (let i = 0;i < _dataList.length; i++) {
-          let data = _dataList[i];
-          buffer.put(data.getMode(), 4), buffer.put(data.getLength(), QRUtil.getLengthInBits(data.getMode(), typeNumber)), data.write(buffer);
-        }
-        let totalDataCount = 0;
-        for (let i = 0;i < rsBlocks.length; i++)
-          totalDataCount += rsBlocks[i].dataCount;
-        if (buffer.getLengthInBits() <= totalDataCount * 8)
-          break;
-      }
-      _typeNumber = typeNumber;
-    }
-    makeImpl(!1, getBestMaskPattern());
-  }, _this.createTableTag = function(cellSize, margin) {
-    cellSize = cellSize || 2, margin = typeof margin > "u" ? cellSize * 4 : margin;
-    let qrHtml = "";
-    qrHtml += '<table style="', qrHtml += " border-width: 0px; border-style: none;", qrHtml += " border-collapse: collapse;", qrHtml += " padding: 0px; margin: " + margin + "px;", qrHtml += '">', qrHtml += "<tbody>";
-    for (let r = 0;r < _this.getModuleCount(); r += 1) {
-      qrHtml += "<tr>";
-      for (let c = 0;c < _this.getModuleCount(); c += 1)
-        qrHtml += '<td style="', qrHtml += " border-width: 0px; border-style: none;", qrHtml += " border-collapse: collapse;", qrHtml += " padding: 0px; margin: 0px;", qrHtml += " width: " + cellSize + "px;", qrHtml += " height: " + cellSize + "px;", qrHtml += " background-color: ", qrHtml += _this.isDark(r, c) ? "#000000" : "#ffffff", qrHtml += ";", qrHtml += '"/>';
-      qrHtml += "</tr>";
-    }
-    return qrHtml += "</tbody>", qrHtml += "</table>", qrHtml;
-  }, _this.createSvgTag = function(cellSize, margin, alt, title) {
-    let opts = {};
-    if (typeof arguments[0] == "object")
-      opts = arguments[0], cellSize = opts.cellSize, margin = opts.margin, alt = opts.alt, title = opts.title;
-    cellSize = cellSize || 2, margin = typeof margin > "u" ? cellSize * 4 : margin, alt = typeof alt === "string" ? { text: alt } : alt || {}, alt.text = alt.text || null, alt.id = alt.text ? alt.id || "qrcode-description" : null, title = typeof title === "string" ? { text: title } : title || {}, title.text = title.text || null, title.id = title.text ? title.id || "qrcode-title" : null;
-    let size = _this.getModuleCount() * cellSize + margin * 2, c, mc, r, mr, qrSvg = "", rect;
-    rect = "l" + cellSize + ",0 0," + cellSize + " -" + cellSize + ",0 0,-" + cellSize + "z ", qrSvg += '<svg version="1.1" xmlns="http://www.w3.org/2000/svg"', qrSvg += !opts.scalable ? ' width="' + size + 'px" height="' + size + 'px"' : "", qrSvg += ' viewBox="0 0 ' + size + " " + size + '" ', qrSvg += ' preserveAspectRatio="xMinYMin meet"', qrSvg += title.text || alt.text ? ' role="img" aria-labelledby="' + escapeXml([title.id, alt.id].join(" ").trim()) + '"' : "", qrSvg += ">", qrSvg += title.text ? '<title id="' + escapeXml(title.id) + '">' + escapeXml(title.text) + "</title>" : "", qrSvg += alt.text ? '<description id="' + escapeXml(alt.id) + '">' + escapeXml(alt.text) + "</description>" : "", qrSvg += '<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>', qrSvg += '<path d="';
-    for (r = 0;r < _this.getModuleCount(); r += 1) {
-      mr = r * cellSize + margin;
-      for (c = 0;c < _this.getModuleCount(); c += 1)
-        if (_this.isDark(r, c))
-          mc = c * cellSize + margin, qrSvg += "M" + mc + "," + mr + rect;
-    }
-    return qrSvg += '" stroke="transparent" fill="black"/>', qrSvg += "</svg>", qrSvg;
-  }, _this.createDataURL = function(cellSize, margin) {
-    cellSize = cellSize || 2, margin = typeof margin > "u" ? cellSize * 4 : margin;
-    let size = _this.getModuleCount() * cellSize + margin * 2, min = margin, max = size - margin;
-    return createDataURL(size, size, function(x, y) {
-      if (min <= x && x < max && min <= y && y < max) {
-        let c = Math.floor((x - min) / cellSize), r = Math.floor((y - min) / cellSize);
-        return _this.isDark(r, c) ? 0 : 1;
-      } else
-        return 1;
-    });
-  }, _this.createImgTag = function(cellSize, margin, alt) {
-    cellSize = cellSize || 2, margin = typeof margin > "u" ? cellSize * 4 : margin;
-    let size = _this.getModuleCount() * cellSize + margin * 2, img = "";
-    if (img += "<img", img += ' src="', img += _this.createDataURL(cellSize, margin), img += '"', img += ' width="', img += size, img += '"', img += ' height="', img += size, img += '"', alt)
-      img += ' alt="', img += escapeXml(alt), img += '"';
-    return img += "/>", img;
-  };
-  let escapeXml = function(s) {
-    let escaped = "";
-    for (let i = 0;i < s.length; i += 1) {
-      let c = s.charAt(i);
-      switch (c) {
-        case "<":
-          escaped += "&lt;";
-          break;
-        case ">":
-          escaped += "&gt;";
-          break;
-        case "&":
-          escaped += "&amp;";
-          break;
-        case '"':
-          escaped += "&quot;";
-          break;
-        default:
-          escaped += c;
-          break;
-      }
-    }
-    return escaped;
-  }, _createHalfASCII = function(margin) {
-    margin = typeof margin > "u" ? 2 : margin;
-    let size = _this.getModuleCount() * 1 + margin * 2, min = margin, max = size - margin, y, x, r1, r2, p, blocks = {
-      "██": "█",
-      "█ ": "▀",
-      " █": "▄",
-      "  ": " "
-    }, blocksLastLineNoMargin = {
-      "██": "▀",
-      "█ ": "▀",
-      " █": " ",
-      "  ": " "
-    }, ascii = "";
-    for (y = 0;y < size; y += 2) {
-      r1 = Math.floor((y - min) / 1), r2 = Math.floor((y + 1 - min) / 1);
-      for (x = 0;x < size; x += 1) {
-        if (p = "█", min <= x && x < max && min <= y && y < max && _this.isDark(r1, Math.floor((x - min) / 1)))
-          p = " ";
-        if (min <= x && x < max && min <= y + 1 && y + 1 < max && _this.isDark(r2, Math.floor((x - min) / 1)))
-          p += " ";
-        else
-          p += "█";
-        ascii += margin < 1 && y + 1 >= max ? blocksLastLineNoMargin[p] : blocks[p];
-      }
-      ascii += `
-`;
-    }
-    if (size % 2 && margin > 0)
-      return ascii.substring(0, ascii.length - size - 1) + Array(size + 1).join("▀");
-    return ascii.substring(0, ascii.length - 1);
-  };
-  return _this.createASCII = function(cellSize, margin) {
-    if (cellSize = cellSize || 1, cellSize < 2)
-      return _createHalfASCII(margin);
-    cellSize -= 1, margin = typeof margin > "u" ? cellSize * 2 : margin;
-    let size = _this.getModuleCount() * cellSize + margin * 2, min = margin, max = size - margin, y, x, r, p, white = Array(cellSize + 1).join("██"), black = Array(cellSize + 1).join("  "), ascii = "", line = "";
-    for (y = 0;y < size; y += 1) {
-      r = Math.floor((y - min) / cellSize), line = "";
-      for (x = 0;x < size; x += 1) {
-        if (p = 1, min <= x && x < max && min <= y && y < max && _this.isDark(r, Math.floor((x - min) / cellSize)))
-          p = 0;
-        line += p ? white : black;
-      }
-      for (r = 0;r < cellSize; r += 1)
-        ascii += line + `
-`;
-    }
-    return ascii.substring(0, ascii.length - 1);
-  }, _this.renderTo2dContext = function(context, cellSize) {
-    cellSize = cellSize || 2;
-    let length = _this.getModuleCount();
-    for (let row = 0;row < length; row++)
-      for (let col = 0;col < length; col++)
-        context.fillStyle = _this.isDark(row, col) ? "black" : "white", context.fillRect(col * cellSize, row * cellSize, cellSize, cellSize);
-  }, _this;
-};
-qrcode.stringToBytes = function(s) {
-  let bytes = [];
-  for (let i = 0;i < s.length; i += 1) {
-    let c = s.charCodeAt(i);
-    bytes.push(c & 255);
-  }
-  return bytes;
-};
-qrcode.createStringToBytes = function(unicodeData, numChars) {
-  let unicodeMap = function() {
-    let bin = base64DecodeInputStream(unicodeData), read = function() {
-      let b = bin.read();
-      if (b == -1)
-        throw "eof";
-      return b;
-    }, count = 0, unicodeMap = {};
-    while (!0) {
-      let b0 = bin.read();
-      if (b0 == -1)
-        break;
-      let b1 = read(), b2 = read(), b3 = read(), k = String.fromCharCode(b0 << 8 | b1), v = b2 << 8 | b3;
-      unicodeMap[k] = v, count += 1;
-    }
-    if (count != numChars)
-      throw count + " != " + numChars;
-    return unicodeMap;
-  }(), unknownChar = 63;
-  return function(s) {
-    let bytes = [];
-    for (let i = 0;i < s.length; i += 1) {
-      let c = s.charCodeAt(i);
-      if (c < 128)
-        bytes.push(c);
-      else {
-        let b = unicodeMap[s.charAt(i)];
-        if (typeof b == "number")
-          if ((b & 255) == b)
-            bytes.push(b);
-          else
-            bytes.push(b >>> 8), bytes.push(b & 255);
-        else
-          bytes.push(63);
-      }
-    }
-    return bytes;
-  };
-};
-var QRMode = {
-  MODE_NUMBER: 1,
-  MODE_ALPHA_NUM: 2,
-  MODE_8BIT_BYTE: 4,
-  MODE_KANJI: 8
-}, QRErrorCorrectionLevel = {
-  L: 1,
-  M: 0,
-  Q: 3,
-  H: 2
-}, QRMaskPattern = {
-  PATTERN000: 0,
-  PATTERN001: 1,
-  PATTERN010: 2,
-  PATTERN011: 3,
-  PATTERN100: 4,
-  PATTERN101: 5,
-  PATTERN110: 6,
-  PATTERN111: 7
-}, QRUtil = function() {
-  let PATTERN_POSITION_TABLE = [
-    [],
-    [6, 18],
-    [6, 22],
-    [6, 26],
-    [6, 30],
-    [6, 34],
-    [6, 22, 38],
-    [6, 24, 42],
-    [6, 26, 46],
-    [6, 28, 50],
-    [6, 30, 54],
-    [6, 32, 58],
-    [6, 34, 62],
-    [6, 26, 46, 66],
-    [6, 26, 48, 70],
-    [6, 26, 50, 74],
-    [6, 30, 54, 78],
-    [6, 30, 56, 82],
-    [6, 30, 58, 86],
-    [6, 34, 62, 90],
-    [6, 28, 50, 72, 94],
-    [6, 26, 50, 74, 98],
-    [6, 30, 54, 78, 102],
-    [6, 28, 54, 80, 106],
-    [6, 32, 58, 84, 110],
-    [6, 30, 58, 86, 114],
-    [6, 34, 62, 90, 118],
-    [6, 26, 50, 74, 98, 122],
-    [6, 30, 54, 78, 102, 126],
-    [6, 26, 52, 78, 104, 130],
-    [6, 30, 56, 82, 108, 134],
-    [6, 34, 60, 86, 112, 138],
-    [6, 30, 58, 86, 114, 142],
-    [6, 34, 62, 90, 118, 146],
-    [6, 30, 54, 78, 102, 126, 150],
-    [6, 24, 50, 76, 102, 128, 154],
-    [6, 28, 54, 80, 106, 132, 158],
-    [6, 32, 58, 84, 110, 136, 162],
-    [6, 26, 54, 82, 110, 138, 166],
-    [6, 30, 58, 86, 114, 142, 170]
-  ], G15 = 1335, G18 = 7973, G15_MASK = 21522, _this = {}, getBCHDigit = function(data) {
-    let digit = 0;
-    while (data != 0)
-      digit += 1, data >>>= 1;
-    return digit;
-  };
-  return _this.getBCHTypeInfo = function(data) {
-    let d = data << 10;
-    while (getBCHDigit(d) - getBCHDigit(1335) >= 0)
-      d ^= 1335 << getBCHDigit(d) - getBCHDigit(1335);
-    return (data << 10 | d) ^ 21522;
-  }, _this.getBCHTypeNumber = function(data) {
-    let d = data << 12;
-    while (getBCHDigit(d) - getBCHDigit(7973) >= 0)
-      d ^= 7973 << getBCHDigit(d) - getBCHDigit(7973);
-    return data << 12 | d;
-  }, _this.getPatternPosition = function(typeNumber) {
-    return PATTERN_POSITION_TABLE[typeNumber - 1];
-  }, _this.getMaskFunction = function(maskPattern) {
-    switch (maskPattern) {
-      case QRMaskPattern.PATTERN000:
-        return function(i, j) {
-          return (i + j) % 2 == 0;
-        };
-      case QRMaskPattern.PATTERN001:
-        return function(i, j) {
-          return i % 2 == 0;
-        };
-      case QRMaskPattern.PATTERN010:
-        return function(i, j) {
-          return j % 3 == 0;
-        };
-      case QRMaskPattern.PATTERN011:
-        return function(i, j) {
-          return (i + j) % 3 == 0;
-        };
-      case QRMaskPattern.PATTERN100:
-        return function(i, j) {
-          return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 == 0;
-        };
-      case QRMaskPattern.PATTERN101:
-        return function(i, j) {
-          return i * j % 2 + i * j % 3 == 0;
-        };
-      case QRMaskPattern.PATTERN110:
-        return function(i, j) {
-          return (i * j % 2 + i * j % 3) % 2 == 0;
-        };
-      case QRMaskPattern.PATTERN111:
-        return function(i, j) {
-          return (i * j % 3 + (i + j) % 2) % 2 == 0;
-        };
-      default:
-        throw "bad maskPattern:" + maskPattern;
-    }
-  }, _this.getErrorCorrectPolynomial = function(errorCorrectLength) {
-    let a = qrPolynomial([1], 0);
-    for (let i = 0;i < errorCorrectLength; i += 1)
-      a = a.multiply(qrPolynomial([1, QRMath.gexp(i)], 0));
-    return a;
-  }, _this.getLengthInBits = function(mode, type) {
-    if (1 <= type && type < 10)
-      switch (mode) {
-        case QRMode.MODE_NUMBER:
-          return 10;
-        case QRMode.MODE_ALPHA_NUM:
-          return 9;
-        case QRMode.MODE_8BIT_BYTE:
-          return 8;
-        case QRMode.MODE_KANJI:
-          return 8;
-        default:
-          throw "mode:" + mode;
-      }
-    else if (type < 27)
-      switch (mode) {
-        case QRMode.MODE_NUMBER:
-          return 12;
-        case QRMode.MODE_ALPHA_NUM:
-          return 11;
-        case QRMode.MODE_8BIT_BYTE:
-          return 16;
-        case QRMode.MODE_KANJI:
-          return 10;
-        default:
-          throw "mode:" + mode;
-      }
-    else if (type < 41)
-      switch (mode) {
-        case QRMode.MODE_NUMBER:
-          return 14;
-        case QRMode.MODE_ALPHA_NUM:
-          return 13;
-        case QRMode.MODE_8BIT_BYTE:
-          return 16;
-        case QRMode.MODE_KANJI:
-          return 12;
-        default:
-          throw "mode:" + mode;
-      }
-    else
-      throw "type:" + type;
-  }, _this.getLostPoint = function(qrcode) {
-    let moduleCount = qrcode.getModuleCount(), lostPoint = 0;
-    for (let row = 0;row < moduleCount; row += 1)
-      for (let col = 0;col < moduleCount; col += 1) {
-        let sameCount = 0, dark = qrcode.isDark(row, col);
-        for (let r = -1;r <= 1; r += 1) {
-          if (row + r < 0 || moduleCount <= row + r)
-            continue;
-          for (let c = -1;c <= 1; c += 1) {
-            if (col + c < 0 || moduleCount <= col + c)
-              continue;
-            if (r == 0 && c == 0)
-              continue;
-            if (dark == qrcode.isDark(row + r, col + c))
-              sameCount += 1;
-          }
-        }
-        if (sameCount > 5)
-          lostPoint += 3 + sameCount - 5;
-      }
-    for (let row = 0;row < moduleCount - 1; row += 1)
-      for (let col = 0;col < moduleCount - 1; col += 1) {
-        let count = 0;
-        if (qrcode.isDark(row, col))
-          count += 1;
-        if (qrcode.isDark(row + 1, col))
-          count += 1;
-        if (qrcode.isDark(row, col + 1))
-          count += 1;
-        if (qrcode.isDark(row + 1, col + 1))
-          count += 1;
-        if (count == 0 || count == 4)
-          lostPoint += 3;
-      }
-    for (let row = 0;row < moduleCount; row += 1)
-      for (let col = 0;col < moduleCount - 6; col += 1)
-        if (qrcode.isDark(row, col) && !qrcode.isDark(row, col + 1) && qrcode.isDark(row, col + 2) && qrcode.isDark(row, col + 3) && qrcode.isDark(row, col + 4) && !qrcode.isDark(row, col + 5) && qrcode.isDark(row, col + 6))
-          lostPoint += 40;
-    for (let col = 0;col < moduleCount; col += 1)
-      for (let row = 0;row < moduleCount - 6; row += 1)
-        if (qrcode.isDark(row, col) && !qrcode.isDark(row + 1, col) && qrcode.isDark(row + 2, col) && qrcode.isDark(row + 3, col) && qrcode.isDark(row + 4, col) && !qrcode.isDark(row + 5, col) && qrcode.isDark(row + 6, col))
-          lostPoint += 40;
-    let darkCount = 0;
-    for (let col = 0;col < moduleCount; col += 1)
-      for (let row = 0;row < moduleCount; row += 1)
-        if (qrcode.isDark(row, col))
-          darkCount += 1;
-    let ratio = Math.abs(100 * darkCount / moduleCount / moduleCount - 50) / 5;
-    return lostPoint += ratio * 10, lostPoint;
-  }, _this;
-}(), QRMath = function() {
-  let EXP_TABLE = Array(256), LOG_TABLE = Array(256);
-  for (let i = 0;i < 8; i += 1)
-    EXP_TABLE[i] = 1 << i;
-  for (let i = 8;i < 256; i += 1)
-    EXP_TABLE[i] = EXP_TABLE[i - 4] ^ EXP_TABLE[i - 5] ^ EXP_TABLE[i - 6] ^ EXP_TABLE[i - 8];
-  for (let i = 0;i < 255; i += 1)
-    LOG_TABLE[EXP_TABLE[i]] = i;
-  let _this = {};
-  return _this.glog = function(n) {
-    if (n < 1)
-      throw "glog(" + n + ")";
-    return LOG_TABLE[n];
-  }, _this.gexp = function(n) {
-    while (n < 0)
-      n += 255;
-    while (n >= 256)
-      n -= 255;
-    return EXP_TABLE[n];
-  }, _this;
-}(), qrPolynomial = function(num, shift) {
-  if (typeof num.length > "u")
-    throw num.length + "/" + shift;
-  let _num = function() {
-    let offset = 0;
-    while (offset < num.length && num[offset] == 0)
-      offset += 1;
-    let _num = Array(num.length - offset + shift);
-    for (let i = 0;i < num.length - offset; i += 1)
-      _num[i] = num[i + offset];
-    return _num;
-  }(), _this = {};
-  return _this.getAt = function(index) {
-    return _num[index];
-  }, _this.getLength = function() {
-    return _num.length;
-  }, _this.multiply = function(e) {
-    let num = Array(_this.getLength() + e.getLength() - 1);
-    for (let i = 0;i < _this.getLength(); i += 1)
-      for (let j = 0;j < e.getLength(); j += 1)
-        num[i + j] ^= QRMath.gexp(QRMath.glog(_this.getAt(i)) + QRMath.glog(e.getAt(j)));
-    return qrPolynomial(num, 0);
-  }, _this.mod = function(e) {
-    if (_this.getLength() - e.getLength() < 0)
-      return _this;
-    let ratio = QRMath.glog(_this.getAt(0)) - QRMath.glog(e.getAt(0)), num = Array(_this.getLength());
-    for (let i = 0;i < _this.getLength(); i += 1)
-      num[i] = _this.getAt(i);
-    for (let i = 0;i < e.getLength(); i += 1)
-      num[i] ^= QRMath.gexp(QRMath.glog(e.getAt(i)) + ratio);
-    return qrPolynomial(num, 0).mod(e);
-  }, _this;
-}, QRRSBlock = function() {
-  let RS_BLOCK_TABLE = [
-    [1, 26, 19],
-    [1, 26, 16],
-    [1, 26, 13],
-    [1, 26, 9],
-    [1, 44, 34],
-    [1, 44, 28],
-    [1, 44, 22],
-    [1, 44, 16],
-    [1, 70, 55],
-    [1, 70, 44],
-    [2, 35, 17],
-    [2, 35, 13],
-    [1, 100, 80],
-    [2, 50, 32],
-    [2, 50, 24],
-    [4, 25, 9],
-    [1, 134, 108],
-    [2, 67, 43],
-    [2, 33, 15, 2, 34, 16],
-    [2, 33, 11, 2, 34, 12],
-    [2, 86, 68],
-    [4, 43, 27],
-    [4, 43, 19],
-    [4, 43, 15],
-    [2, 98, 78],
-    [4, 49, 31],
-    [2, 32, 14, 4, 33, 15],
-    [4, 39, 13, 1, 40, 14],
-    [2, 121, 97],
-    [2, 60, 38, 2, 61, 39],
-    [4, 40, 18, 2, 41, 19],
-    [4, 40, 14, 2, 41, 15],
-    [2, 146, 116],
-    [3, 58, 36, 2, 59, 37],
-    [4, 36, 16, 4, 37, 17],
-    [4, 36, 12, 4, 37, 13],
-    [2, 86, 68, 2, 87, 69],
-    [4, 69, 43, 1, 70, 44],
-    [6, 43, 19, 2, 44, 20],
-    [6, 43, 15, 2, 44, 16],
-    [4, 101, 81],
-    [1, 80, 50, 4, 81, 51],
-    [4, 50, 22, 4, 51, 23],
-    [3, 36, 12, 8, 37, 13],
-    [2, 116, 92, 2, 117, 93],
-    [6, 58, 36, 2, 59, 37],
-    [4, 46, 20, 6, 47, 21],
-    [7, 42, 14, 4, 43, 15],
-    [4, 133, 107],
-    [8, 59, 37, 1, 60, 38],
-    [8, 44, 20, 4, 45, 21],
-    [12, 33, 11, 4, 34, 12],
-    [3, 145, 115, 1, 146, 116],
-    [4, 64, 40, 5, 65, 41],
-    [11, 36, 16, 5, 37, 17],
-    [11, 36, 12, 5, 37, 13],
-    [5, 109, 87, 1, 110, 88],
-    [5, 65, 41, 5, 66, 42],
-    [5, 54, 24, 7, 55, 25],
-    [11, 36, 12, 7, 37, 13],
-    [5, 122, 98, 1, 123, 99],
-    [7, 73, 45, 3, 74, 46],
-    [15, 43, 19, 2, 44, 20],
-    [3, 45, 15, 13, 46, 16],
-    [1, 135, 107, 5, 136, 108],
-    [10, 74, 46, 1, 75, 47],
-    [1, 50, 22, 15, 51, 23],
-    [2, 42, 14, 17, 43, 15],
-    [5, 150, 120, 1, 151, 121],
-    [9, 69, 43, 4, 70, 44],
-    [17, 50, 22, 1, 51, 23],
-    [2, 42, 14, 19, 43, 15],
-    [3, 141, 113, 4, 142, 114],
-    [3, 70, 44, 11, 71, 45],
-    [17, 47, 21, 4, 48, 22],
-    [9, 39, 13, 16, 40, 14],
-    [3, 135, 107, 5, 136, 108],
-    [3, 67, 41, 13, 68, 42],
-    [15, 54, 24, 5, 55, 25],
-    [15, 43, 15, 10, 44, 16],
-    [4, 144, 116, 4, 145, 117],
-    [17, 68, 42],
-    [17, 50, 22, 6, 51, 23],
-    [19, 46, 16, 6, 47, 17],
-    [2, 139, 111, 7, 140, 112],
-    [17, 74, 46],
-    [7, 54, 24, 16, 55, 25],
-    [34, 37, 13],
-    [4, 151, 121, 5, 152, 122],
-    [4, 75, 47, 14, 76, 48],
-    [11, 54, 24, 14, 55, 25],
-    [16, 45, 15, 14, 46, 16],
-    [6, 147, 117, 4, 148, 118],
-    [6, 73, 45, 14, 74, 46],
-    [11, 54, 24, 16, 55, 25],
-    [30, 46, 16, 2, 47, 17],
-    [8, 132, 106, 4, 133, 107],
-    [8, 75, 47, 13, 76, 48],
-    [7, 54, 24, 22, 55, 25],
-    [22, 45, 15, 13, 46, 16],
-    [10, 142, 114, 2, 143, 115],
-    [19, 74, 46, 4, 75, 47],
-    [28, 50, 22, 6, 51, 23],
-    [33, 46, 16, 4, 47, 17],
-    [8, 152, 122, 4, 153, 123],
-    [22, 73, 45, 3, 74, 46],
-    [8, 53, 23, 26, 54, 24],
-    [12, 45, 15, 28, 46, 16],
-    [3, 147, 117, 10, 148, 118],
-    [3, 73, 45, 23, 74, 46],
-    [4, 54, 24, 31, 55, 25],
-    [11, 45, 15, 31, 46, 16],
-    [7, 146, 116, 7, 147, 117],
-    [21, 73, 45, 7, 74, 46],
-    [1, 53, 23, 37, 54, 24],
-    [19, 45, 15, 26, 46, 16],
-    [5, 145, 115, 10, 146, 116],
-    [19, 75, 47, 10, 76, 48],
-    [15, 54, 24, 25, 55, 25],
-    [23, 45, 15, 25, 46, 16],
-    [13, 145, 115, 3, 146, 116],
-    [2, 74, 46, 29, 75, 47],
-    [42, 54, 24, 1, 55, 25],
-    [23, 45, 15, 28, 46, 16],
-    [17, 145, 115],
-    [10, 74, 46, 23, 75, 47],
-    [10, 54, 24, 35, 55, 25],
-    [19, 45, 15, 35, 46, 16],
-    [17, 145, 115, 1, 146, 116],
-    [14, 74, 46, 21, 75, 47],
-    [29, 54, 24, 19, 55, 25],
-    [11, 45, 15, 46, 46, 16],
-    [13, 145, 115, 6, 146, 116],
-    [14, 74, 46, 23, 75, 47],
-    [44, 54, 24, 7, 55, 25],
-    [59, 46, 16, 1, 47, 17],
-    [12, 151, 121, 7, 152, 122],
-    [12, 75, 47, 26, 76, 48],
-    [39, 54, 24, 14, 55, 25],
-    [22, 45, 15, 41, 46, 16],
-    [6, 151, 121, 14, 152, 122],
-    [6, 75, 47, 34, 76, 48],
-    [46, 54, 24, 10, 55, 25],
-    [2, 45, 15, 64, 46, 16],
-    [17, 152, 122, 4, 153, 123],
-    [29, 74, 46, 14, 75, 47],
-    [49, 54, 24, 10, 55, 25],
-    [24, 45, 15, 46, 46, 16],
-    [4, 152, 122, 18, 153, 123],
-    [13, 74, 46, 32, 75, 47],
-    [48, 54, 24, 14, 55, 25],
-    [42, 45, 15, 32, 46, 16],
-    [20, 147, 117, 4, 148, 118],
-    [40, 75, 47, 7, 76, 48],
-    [43, 54, 24, 22, 55, 25],
-    [10, 45, 15, 67, 46, 16],
-    [19, 148, 118, 6, 149, 119],
-    [18, 75, 47, 31, 76, 48],
-    [34, 54, 24, 34, 55, 25],
-    [20, 45, 15, 61, 46, 16]
-  ], qrRSBlock = function(totalCount, dataCount) {
-    let _this = {};
-    return _this.totalCount = totalCount, _this.dataCount = dataCount, _this;
-  }, _this = {}, getRsBlockTable = function(typeNumber, errorCorrectionLevel) {
-    switch (errorCorrectionLevel) {
-      case QRErrorCorrectionLevel.L:
-        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 0];
-      case QRErrorCorrectionLevel.M:
-        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 1];
-      case QRErrorCorrectionLevel.Q:
-        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 2];
-      case QRErrorCorrectionLevel.H:
-        return RS_BLOCK_TABLE[(typeNumber - 1) * 4 + 3];
-      default:
-        return;
-    }
-  };
-  return _this.getRSBlocks = function(typeNumber, errorCorrectionLevel) {
-    let rsBlock = getRsBlockTable(typeNumber, errorCorrectionLevel);
-    if (typeof rsBlock > "u")
-      throw "bad rs block @ typeNumber:" + typeNumber + "/errorCorrectionLevel:" + errorCorrectionLevel;
-    let length = rsBlock.length / 3, list = [];
-    for (let i = 0;i < length; i += 1) {
-      let count = rsBlock[i * 3 + 0], totalCount = rsBlock[i * 3 + 1], dataCount = rsBlock[i * 3 + 2];
-      for (let j = 0;j < count; j += 1)
-        list.push(qrRSBlock(totalCount, dataCount));
-    }
-    return list;
-  }, _this;
-}(), qrBitBuffer = function() {
-  let _buffer = [], _length = 0, _this = {};
-  return _this.getBuffer = function() {
-    return _buffer;
-  }, _this.getAt = function(index) {
-    let bufIndex = Math.floor(index / 8);
-    return (_buffer[bufIndex] >>> 7 - index % 8 & 1) == 1;
-  }, _this.put = function(num, length) {
-    for (let i = 0;i < length; i += 1)
-      _this.putBit((num >>> length - i - 1 & 1) == 1);
-  }, _this.getLengthInBits = function() {
-    return _length;
-  }, _this.putBit = function(bit) {
-    let bufIndex = Math.floor(_length / 8);
-    if (_buffer.length <= bufIndex)
-      _buffer.push(0);
-    if (bit)
-      _buffer[bufIndex] |= 128 >>> _length % 8;
-    _length += 1;
-  }, _this;
-}, qrNumber = function(data) {
-  let _mode = QRMode.MODE_NUMBER, _data = data, _this = {};
-  _this.getMode = function() {
-    return _mode;
-  }, _this.getLength = function(buffer) {
-    return _data.length;
-  }, _this.write = function(buffer) {
-    let data = _data, i = 0;
-    while (i + 2 < data.length)
-      buffer.put(strToNum(data.substring(i, i + 3)), 10), i += 3;
-    if (i < data.length) {
-      if (data.length - i == 1)
-        buffer.put(strToNum(data.substring(i, i + 1)), 4);
-      else if (data.length - i == 2)
-        buffer.put(strToNum(data.substring(i, i + 2)), 7);
-    }
-  };
-  let strToNum = function(s) {
-    let num = 0;
-    for (let i = 0;i < s.length; i += 1)
-      num = num * 10 + chatToNum(s.charAt(i));
-    return num;
-  }, chatToNum = function(c) {
-    if ("0" <= c && c <= "9")
-      return c.charCodeAt(0) - 48;
-    throw "illegal char :" + c;
-  };
-  return _this;
-}, qrAlphaNum = function(data) {
-  let _mode = QRMode.MODE_ALPHA_NUM, _data = data, _this = {};
-  _this.getMode = function() {
-    return _mode;
-  }, _this.getLength = function(buffer) {
-    return _data.length;
-  }, _this.write = function(buffer) {
-    let s = _data, i = 0;
-    while (i + 1 < s.length)
-      buffer.put(getCode(s.charAt(i)) * 45 + getCode(s.charAt(i + 1)), 11), i += 2;
-    if (i < s.length)
-      buffer.put(getCode(s.charAt(i)), 6);
-  };
-  let getCode = function(c) {
-    if ("0" <= c && c <= "9")
-      return c.charCodeAt(0) - 48;
-    else if ("A" <= c && c <= "Z")
-      return c.charCodeAt(0) - 65 + 10;
-    else
-      switch (c) {
-        case " ":
-          return 36;
-        case "$":
-          return 37;
-        case "%":
-          return 38;
-        case "*":
-          return 39;
-        case "+":
-          return 40;
-        case "-":
-          return 41;
-        case ".":
-          return 42;
-        case "/":
-          return 43;
-        case ":":
-          return 44;
-        default:
-          throw "illegal char :" + c;
-      }
-  };
-  return _this;
-}, qr8BitByte = function(data) {
-  let _mode = QRMode.MODE_8BIT_BYTE, _data = data, _bytes = qrcode.stringToBytes(data), _this = {};
-  return _this.getMode = function() {
-    return _mode;
-  }, _this.getLength = function(buffer) {
-    return _bytes.length;
-  }, _this.write = function(buffer) {
-    for (let i = 0;i < _bytes.length; i += 1)
-      buffer.put(_bytes[i], 8);
-  }, _this;
-}, qrKanji = function(data) {
-  let _mode = QRMode.MODE_KANJI, _data = data, stringToBytes = qrcode.stringToBytes;
-  (function(c, code) {
-    let test = stringToBytes(c);
-    if (test.length != 2 || (test[0] << 8 | test[1]) != code)
-      throw "sjis not supported.";
-  })("友", 38726);
-  let _bytes = stringToBytes(data), _this = {};
-  return _this.getMode = function() {
-    return _mode;
-  }, _this.getLength = function(buffer) {
-    return ~~(_bytes.length / 2);
-  }, _this.write = function(buffer) {
-    let data = _bytes, i = 0;
-    while (i + 1 < data.length) {
-      let c = (255 & data[i]) << 8 | 255 & data[i + 1];
-      if (33088 <= c && c <= 40956)
-        c -= 33088;
-      else if (57408 <= c && c <= 60351)
-        c -= 49472;
-      else
-        throw "illegal char at " + (i + 1) + "/" + c;
-      c = (c >>> 8 & 255) * 192 + (c & 255), buffer.put(c, 13), i += 2;
-    }
-    if (i < data.length)
-      throw "illegal char at " + (i + 1);
-  }, _this;
-}, byteArrayOutputStream = function() {
-  let _bytes = [], _this = {};
-  return _this.writeByte = function(b) {
-    _bytes.push(b & 255);
-  }, _this.writeShort = function(i) {
-    _this.writeByte(i), _this.writeByte(i >>> 8);
-  }, _this.writeBytes = function(b, off, len) {
-    off = off || 0, len = len || b.length;
-    for (let i = 0;i < len; i += 1)
-      _this.writeByte(b[i + off]);
-  }, _this.writeString = function(s) {
-    for (let i = 0;i < s.length; i += 1)
-      _this.writeByte(s.charCodeAt(i));
-  }, _this.toByteArray = function() {
-    return _bytes;
-  }, _this.toString = function() {
-    let s = "";
-    s += "[";
-    for (let i = 0;i < _bytes.length; i += 1) {
-      if (i > 0)
-        s += ",";
-      s += _bytes[i];
-    }
-    return s += "]", s;
-  }, _this;
-}, base64EncodeOutputStream = function() {
-  let _buffer = 0, _buflen = 0, _length = 0, _base64 = "", _this = {}, writeEncoded = function(b) {
-    _base64 += String.fromCharCode(encode(b & 63));
-  }, encode = function(n) {
-    if (n < 0)
-      throw "n:" + n;
-    else if (n < 26)
-      return 65 + n;
-    else if (n < 52)
-      return 97 + (n - 26);
-    else if (n < 62)
-      return 48 + (n - 52);
-    else if (n == 62)
-      return 43;
-    else if (n == 63)
-      return 47;
-    else
-      throw "n:" + n;
-  };
-  return _this.writeByte = function(n) {
-    _buffer = _buffer << 8 | n & 255, _buflen += 8, _length += 1;
-    while (_buflen >= 6)
-      writeEncoded(_buffer >>> _buflen - 6), _buflen -= 6;
-  }, _this.flush = function() {
-    if (_buflen > 0)
-      writeEncoded(_buffer << 6 - _buflen), _buffer = 0, _buflen = 0;
-    if (_length % 3 != 0) {
-      let padlen = 3 - _length % 3;
-      for (let i = 0;i < padlen; i += 1)
-        _base64 += "=";
-    }
-  }, _this.toString = function() {
-    return _base64;
-  }, _this;
-}, base64DecodeInputStream = function(str) {
-  let _str = str, _pos = 0, _buffer = 0, _buflen = 0, _this = {};
-  _this.read = function() {
-    while (_buflen < 8) {
-      if (_pos >= _str.length) {
-        if (_buflen == 0)
-          return -1;
-        throw "unexpected end of file./" + _buflen;
-      }
-      let c = _str.charAt(_pos);
-      if (_pos += 1, c == "=")
-        return _buflen = 0, -1;
-      else if (c.match(/^\s$/))
-        continue;
-      _buffer = _buffer << 6 | decode(c.charCodeAt(0)), _buflen += 6;
-    }
-    let n = _buffer >>> _buflen - 8 & 255;
-    return _buflen -= 8, n;
-  };
-  let decode = function(c) {
-    if (65 <= c && c <= 90)
-      return c - 65;
-    else if (97 <= c && c <= 122)
-      return c - 97 + 26;
-    else if (48 <= c && c <= 57)
-      return c - 48 + 52;
-    else if (c == 43)
-      return 62;
-    else if (c == 47)
-      return 63;
-    else
-      throw "c:" + c;
-  };
-  return _this;
-}, gifImage = function(width, height) {
-  let _width = width, _height = height, _data = Array(width * height), _this = {};
-  _this.setPixel = function(x, y, pixel) {
-    _data[y * _width + x] = pixel;
-  }, _this.write = function(out) {
-    out.writeString("GIF87a"), out.writeShort(_width), out.writeShort(_height), out.writeByte(128), out.writeByte(0), out.writeByte(0), out.writeByte(0), out.writeByte(0), out.writeByte(0), out.writeByte(255), out.writeByte(255), out.writeByte(255), out.writeString(","), out.writeShort(0), out.writeShort(0), out.writeShort(_width), out.writeShort(_height), out.writeByte(0);
-    let lzwMinCodeSize = 2, raster = getLZWRaster(lzwMinCodeSize);
-    out.writeByte(lzwMinCodeSize);
-    let offset = 0;
-    while (raster.length - offset > 255)
-      out.writeByte(255), out.writeBytes(raster, offset, 255), offset += 255;
-    out.writeByte(raster.length - offset), out.writeBytes(raster, offset, raster.length - offset), out.writeByte(0), out.writeString(";");
-  };
-  let bitOutputStream = function(out) {
-    let _out = out, _bitLength = 0, _bitBuffer = 0, _this = {};
-    return _this.write = function(data, length) {
-      if (data >>> length != 0)
-        throw "length over";
-      while (_bitLength + length >= 8)
-        _out.writeByte(255 & (data << _bitLength | _bitBuffer)), length -= 8 - _bitLength, data >>>= 8 - _bitLength, _bitBuffer = 0, _bitLength = 0;
-      _bitBuffer = data << _bitLength | _bitBuffer, _bitLength = _bitLength + length;
-    }, _this.flush = function() {
-      if (_bitLength > 0)
-        _out.writeByte(_bitBuffer);
-    }, _this;
-  }, getLZWRaster = function(lzwMinCodeSize) {
-    let clearCode = 1 << lzwMinCodeSize, endCode = (1 << lzwMinCodeSize) + 1, bitLength = lzwMinCodeSize + 1, table = lzwTable();
-    for (let i = 0;i < clearCode; i += 1)
-      table.add(String.fromCharCode(i));
-    table.add(String.fromCharCode(clearCode)), table.add(String.fromCharCode(endCode));
-    let byteOut = byteArrayOutputStream(), bitOut = bitOutputStream(byteOut);
-    bitOut.write(clearCode, bitLength);
-    let dataIndex = 0, s = String.fromCharCode(_data[dataIndex]);
-    dataIndex += 1;
-    while (dataIndex < _data.length) {
-      let c = String.fromCharCode(_data[dataIndex]);
-      if (dataIndex += 1, table.contains(s + c))
-        s = s + c;
-      else {
-        if (bitOut.write(table.indexOf(s), bitLength), table.size() < 4095) {
-          if (table.size() == 1 << bitLength)
-            bitLength += 1;
-          table.add(s + c);
-        }
-        s = c;
-      }
-    }
-    return bitOut.write(table.indexOf(s), bitLength), bitOut.write(endCode, bitLength), bitOut.flush(), byteOut.toByteArray();
-  }, lzwTable = function() {
-    let _map = {}, _size = 0, _this = {};
-    return _this.add = function(key) {
-      if (_this.contains(key))
-        throw "dup key:" + key;
-      _map[key] = _size, _size += 1;
-    }, _this.size = function() {
-      return _size;
-    }, _this.indexOf = function(key) {
-      return _map[key];
-    }, _this.contains = function(key) {
-      return typeof _map[key] < "u";
-    }, _this;
-  };
-  return _this;
-}, createDataURL = function(width, height, getPixel) {
-  let gif = gifImage(width, height);
-  for (let y = 0;y < height; y += 1)
-    for (let x = 0;x < width; x += 1)
-      gif.setPixel(x, y, getPixel(x, y));
-  let b = byteArrayOutputStream();
-  gif.write(b);
-  let base64 = base64EncodeOutputStream(), bytes = b.toByteArray();
-  for (let i = 0;i < bytes.length; i += 1)
-    base64.writeByte(bytes[i]);
-  return base64.flush(), "data:image/gif;base64," + base64;
-}, qrcode_default = qrcode, stringToBytes = qrcode.stringToBytes;
-
-// engine/site.ts
-var OUT = "_site", KEEP_IN_FDROID = Number(env.RELEVANCE_FDROID_KEEP || 3);
-function pagesUrl(cfg) {
-  if (cfg.settings.store?.domain)
-    return `https://${cfg.settings.store.domain.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
-  let [owner, repo] = REPO.split("/");
+// shared/store.ts
+function storePath(repo, appId) {
+  return `/store/${repo}${appId ? `/${encodeURIComponent(appId)}` : ""}`;
+}
+function pagesUrlFor(cfg, fullName) {
+  let domain = cfg.settings.store?.domain;
+  if (domain)
+    return `https://${domain.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
+  let [owner, repo] = fullName.split("/");
   if (repo.toLowerCase() === `${owner.toLowerCase()}.github.io`)
     return `https://${repo.toLowerCase()}`;
   return `https://${owner.toLowerCase()}.github.io/${repo}`;
 }
-var esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-function qrSvg(text) {
-  let q = qrcode_default(0, "M");
-  return q.addData(text), q.make(), q.createSvgTag({ cellSize: 4, margin: 0, scalable: !0 });
+function finalPackage(app, st) {
+  return app.customize?.packageName || st.current?.apk.split("_")[0] || app.packageName;
+}
+
+// engine/site.ts
+var OUT = "_site", KEEP_IN_FDROID = Number(env.RELEVANCE_FDROID_KEEP || 3), esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function redirect(to, title) {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title><meta name="robots" content="noindex"><link rel="canonical" href="${esc(to)}">
+<meta http-equiv="refresh" content="0; url=${esc(to)}"></head>
+<body style="font:16px system-ui;padding:40px;background:#fcf2e6;color:#3b281c"><p>This store has moved: <a href="${esc(to)}">${esc(to)}</a></p></body></html>
+`;
 }
 function sanitizeHtml(html) {
   return html.replace(/<\s*(script|style|iframe|object|embed)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "").replace(/\son\w+="[^"]*"/gi, "").replace(/javascript:/gi, "").replace(/<(?!\/?(p|br|b|strong|i|em|s|code|a|ul|ol|li|blockquote|h3|h4)\b)[^>]+>/gi, "");
@@ -2987,16 +2085,13 @@ function htmlToFdroid(html) {
 function displayName(app) {
   return app.customize?.name || app.name;
 }
-function finalPackage(app, st) {
-  return app.customize?.packageName || st.current?.apk.split("_")[0] || app.packageName;
-}
 async function buildSite() {
-  let cfg = loadConfig(), url = pagesUrl(cfg);
-  rmSync2(OUT, { recursive: !0, force: !0 }), mkdirSync5(`${OUT}/assets`, { recursive: !0 });
+  let cfg = loadConfig(), url = pagesUrlFor(cfg, REPO);
+  rmSync3(OUT, { recursive: !0, force: !0 }), mkdirSync6(OUT, { recursive: !0 });
   let fd = "fdroid-work";
-  rmSync2(fd, { recursive: !0, force: !0 }), mkdirSync5(`${fd}/repo`, { recursive: !0 }), mkdirSync5(`${fd}/metadata`, { recursive: !0 });
+  rmSync3(fd, { recursive: !0, force: !0 }), mkdirSync6(`${fd}/repo`, { recursive: !0 }), mkdirSync6(`${fd}/metadata`, { recursive: !0 });
   let apps = cfg.apps.map((a) => ({ app: a, st: loadState(a.id) })).filter(({ st }) => st.releases?.length);
-  info(`Generating store for ${apps.length} published app(s) → ${url}`);
+  info(`Publishing ${apps.length} app(s) → ${url}`);
   for (let { app, st } of apps) {
     let pkg = finalPackage(app, st);
     for (let r of st.releases.slice(0, KEEP_IN_FDROID))
@@ -3005,7 +2100,7 @@ async function buildSite() {
       } catch (e) {
         warn(`Skipping ${r.apk}: ${e.message}`);
       }
-    let desc = (cfg.settings.notifications?.fdroid && st.attention ? `<p><b>⚠ ${esc(st.attention.kind === "build-failed" ? "An update is available but the build is failing — check it out in Relevance." : st.attention.kind === "signature-changed" ? "An update was held back: the downloaded app isn't signed by its usual developer key." : "An update changed what you picked — review it in Relevance.")}</b></p>` : "") + htmlToFdroid(app.listing?.description || `<p>${esc(app.listing?.summary || app.name)}</p>`), patches = st.current?.patches?.length ? `<p><b>Patches applied</b></p><ul>${st.current.patches.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : "", yml = [
+    let desc = (cfg.settings.notifications?.fdroid && st.attention ? `<p><b>⚠ ${esc(heldBackText(st.attention.kind))}</b></p>` : "") + htmlToFdroid(app.listing?.description || `<p>${esc(app.listing?.summary || app.name)}</p>`), patches = st.current?.patches?.length ? `<p><b>Patches applied</b></p><ul>${st.current.patches.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : "", yml = [
       "Categories:",
       `  - ${JSON.stringify(app.listing?.category || "System")}`,
       "License: Unknown",
@@ -3020,7 +2115,7 @@ async function buildSite() {
 `);
     writeFileSync4(`${fd}/metadata/${pkg}.yml`, yml);
     let loc = `${fd}/metadata/${pkg}/en-US`;
-    mkdirSync5(`${loc}/phoneScreenshots`, { recursive: !0 }), await assetTo(app.customize?.icon?.path || app.iconUrl || companionIcon(app), `${loc}/icon.png`);
+    mkdirSync6(`${loc}/phoneScreenshots`, { recursive: !0 }), await assetTo(app.customize?.icon?.path || app.iconUrl || companionIcon(app), `${loc}/icon.png`);
     let i = 1;
     for (let s of app.listing?.screenshots || [])
       await assetTo(s, `${loc}/phoneScreenshots/${i++}.png`);
@@ -3030,7 +2125,7 @@ async function buildSite() {
     writeFileSync4(`${fd}/keystore.p12`, Buffer.from(ksB64, "base64"));
     let title = cfg.settings.store?.title || `${REPO.split("/")[0]}'s apps`;
     if (await assetTo(`${cfg.settings.relevanceUrl}/icon-512.png`, `${fd}/repo/icons/icon.png`))
-      copyFileSync2(`${fd}/repo/icons/icon.png`, `${fd}/icon.png`);
+      copyFileSync3(`${fd}/repo/icons/icon.png`, `${fd}/icon.png`);
     else
       warn("Could not download the repository icon");
     writeFileSync4(`${fd}/config.yml`, [
@@ -3049,34 +2144,23 @@ async function buildSite() {
     ].join(`
 `));
     try {
-      await run("fdroid", ["update", "--pretty", "--use-date-from-apk", "--create-metadata"], { cwd: fd }), rmSync2(`${fd}/keystore.p12`), mkdirSync5(`${OUT}/fdroid`, { recursive: !0 }), await run("cp", ["-r", `${fd}/repo`, `${OUT}/fdroid/repo`], { quiet: !0 }), ok("F-Droid repository index signed and generated");
+      await run("fdroid", ["update", "--pretty", "--use-date-from-apk", "--create-metadata"], { cwd: fd }), rmSync3(`${fd}/keystore.p12`), mkdirSync6(`${OUT}/fdroid`, { recursive: !0 }), await run("cp", ["-r", `${fd}/repo`, `${OUT}/fdroid/repo`], { quiet: !0 }), ok("F-Droid repository index signed and generated");
     } catch (e) {
       warn(`F-Droid index generation failed: ${e.message}`);
     }
   } else
     warn("No signing key available — skipping the F-Droid repository");
-  await assetTo(`${cfg.settings.relevanceUrl}/art/storefront.webp`, `${OUT}/assets/storefront.webp`), await assetTo(`${cfg.settings.relevanceUrl}/icon-512.png`, `${OUT}/assets/icon.png`), writeFileSync4(`${OUT}/assets/style.css`, STYLE), writeFileSync4(`${OUT}/assets/site.js`, SCRIPT);
-  let fdroidUrl = `${url}/fdroid/repo`, fingerprint = cfg.settings.signing?.fingerprint?.replace(/[^0-9A-Fa-f]/g, "").toUpperCase(), fdroidAdd = fingerprint ? `${fdroidUrl}?fingerprint=${fingerprint}` : fdroidUrl, cards = [];
-  for (let { app, st } of apps) {
-    let dir = `${OUT}/apps/${app.id}`;
-    mkdirSync5(`${dir}/shots`, { recursive: !0 });
-    let icon = await assetTo(app.customize?.icon?.path || app.iconUrl || companionIcon(app), `${dir}/icon.png`) ? "icon.png" : "../../assets/icon.png", shots = [], i = 1;
-    for (let s of app.listing?.screenshots || []) {
-      let bare = s.replace(/[?#].*$/, ""), ext = /\.(jpe?g)$/i.test(bare) ? "jpg" : /\.webp$/i.test(bare) ? "webp" : "png";
-      if (await assetTo(s, `${dir}/shots/${i}.${ext}`))
-        shots.push(`shots/${i}.${ext}`);
-      i++;
-    }
-    let ps = [...BUILTIN_SOURCES, ...cfg.patchSources].find((s) => s.id === app.patchSourceId || s.builtin && s.tool === app.tool), recipe = encodeRecipe(recipeFromApp(app, ps ? { tool: ps.tool, name: ps.name, url: ps.url } : void 0));
-    writeFileSync4(`${dir}/index.html`, appPage(cfg, app, st, { icon, shots, url, fdroidAdd, recipe })), cards.push(appCard(app, st, `apps/${app.id}/`, `apps/${app.id}/${icon === "icon.png" ? "icon.png" : "../../assets/icon.png"}`));
-  }
-  writeFileSync4(`${OUT}/index.html`, indexPage(cfg, cards, { url, fdroidAdd })), writeFileSync4(`${OUT}/404.html`, indexPage(cfg, cards, { url, fdroidAdd })), writeFileSync4(`${OUT}/.nojekyll`, ""), writeFileSync4(`${OUT}/qr.svg`, qrSvg(fdroidAdd)), log(`Store site: ${url}`);
+  let store = `${cfg.settings.relevanceUrl.replace(/\/$/, "")}${storePath(REPO)}`;
+  for (let { app } of apps)
+    mkdirSync6(`${OUT}/apps/${app.id}`, { recursive: !0 }), writeFileSync4(`${OUT}/apps/${app.id}/index.html`, redirect(`${store}/${encodeURIComponent(app.id)}`, displayName(app)));
+  let title = cfg.settings.store?.title || "My apps";
+  writeFileSync4(`${OUT}/index.html`, redirect(store, title)), writeFileSync4(`${OUT}/404.html`, redirect(store, title)), writeFileSync4(`${OUT}/.nojekyll`, ""), log(`Store: ${store}`);
   let total = dirSize(OUT);
-  ok(`Site generated (${formatBytes(total)})`);
+  ok(`F-Droid repository published (${formatBytes(total)})`);
 }
 function dirSize(d) {
   let n = 0;
-  for (let f of readdirSync3(d, { withFileTypes: !0 })) {
+  for (let f of readdirSync2(d, { withFileTypes: !0 })) {
     let p = join3(d, f.name);
     n += f.isDirectory() ? dirSize(p) : statSync2(p).size;
   }
@@ -3086,10 +2170,10 @@ async function assetTo(src, dest) {
   if (!src)
     return !1;
   try {
-    if (mkdirSync5(join3(dest, ".."), { recursive: !0 }), /^https?:/.test(src))
+    if (mkdirSync6(join3(dest, ".."), { recursive: !0 }), /^https?:/.test(src))
       await download(src, dest);
-    else if (existsSync5(src))
-      copyFileSync2(src, dest);
+    else if (existsSync4(src))
+      copyFileSync3(src, dest);
     else
       return !1;
     return !0;
@@ -3097,174 +2181,6 @@ async function assetTo(src, dest) {
     return !1;
   }
 }
-function shell(cfg, title, body, depth, extraHead = "") {
-  let base = depth ? "../".repeat(depth) : "./";
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)}</title>
-<meta name="color-scheme" content="light dark">
-<meta name="generator" content="Relevance">
-<link rel="icon" href="${base}assets/icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="${base}assets/style.css">
-${extraHead}
-</head>
-<body>
-<header class="top">
-  <a class="brand" href="${base}"><img src="${base}assets/icon.png" alt="" width="32" height="32"><span>${esc(cfg.settings.store?.title || "My apps")}</span></a>
-  <a class="btn tonal sm" href="#fdroid" data-scroll>${ICON.download} Add to F-Droid</a>
-</header>
-${body}
-<footer class="foot">
-  <a href="${esc(cfg.settings.relevanceUrl)}" class="relevance-link">${ICON.external} Customize it further on Relevance</a>
-  <p>Built with Relevance. All apps are built and published by the owner of this repository, who is responsible for them.</p>
-</footer>
-<script src="${base}assets/site.js" defer></script>
-</body>
-</html>`;
-}
-function fdroidCard(fdroidAdd, depth) {
-  let base = depth ? "../".repeat(depth) : "./";
-  return `<section class="card fdroid reveal" id="fdroid">
-  <div>
-    <h2>F-Droid repository</h2>
-    <p>Add this repository in F-Droid to install and receive updates automatically.</p>
-    <div class="copy-row"><code title="${esc(fdroidAdd)}">${esc(fdroidAdd)}</code><button class="icon-btn" data-copy="${esc(fdroidAdd)}" aria-label="Copy">${ICON.copy}</button></div>
-    <a class="btn filled" href="fdroidrepos://${esc(fdroidAdd.replace(/^https?:\/\//, ""))}">${ICON.download} Open in F-Droid</a>
-  </div>
-  <img class="qr" src="${base}qr.svg" alt="QR code for the F-Droid repository" width="132" height="132">
-</section>`;
-}
-function appCard(app, st, href, icon) {
-  return `<a class="app-card reveal" href="${href}">
-  <img class="tile" src="${icon}" alt="" width="64" height="64" loading="lazy">
-  <div><h3>${esc(displayName(app))}</h3><p class="mono">${esc(finalPackage(app, st))}</p><p class="mono muted">v${esc(st.current?.version)}</p>
-  <p class="sum">${esc(app.listing?.summary || "")}</p></div>
-</a>`;
-}
-function indexPage(cfg, cards, o) {
-  let body = `<main class="wrap">
-<section class="hero">
-  <div class="hero-text">
-    <h1>${esc(cfg.settings.store?.title || "My apps")}</h1>
-    <p>${esc(cfg.settings.store?.description || "A small, honest collection of apps — kept up to date automatically.")}</p>
-  </div>
-  <img class="art" src="assets/storefront.webp" alt="" aria-hidden="true">
-</section>
-<section class="grid">${cards.join(`
-`) || '<p class="muted">No apps published yet.</p>'}</section>
-${fdroidCard(o.fdroidAdd, 0)}
-</main>`;
-  return shell(cfg, cfg.settings.store?.title || "My apps", body, 0);
-}
-function appPage(cfg, app, st, o) {
-  let cur = st.current, versions = st.releases.map((r) => `<tr><td class="mono">${esc(r.version)}</td><td class="mono">${esc(r.date.slice(0, 10))}</td><td class="mono">${formatBytes(r.size)}</td><td><a class="icon-btn" href="${esc(r.url)}" aria-label="Download ${esc(r.version)}">${ICON.download}</a></td></tr>`).join(""), warning = cfg.settings.notifications?.fdroid && st.attention ? `<div class="notice">${ICON.warn}<span>${esc(st.attention.kind === "build-failed" ? "An update is available but the build is currently failing. The version below is the last good build." : st.attention.kind === "signature-changed" ? "An update was held back because the downloaded app isn't signed by its usual developer key. The version below is the last good build." : "An update changed the patch selection; the owner is reviewing it.")}</span></div>` : "", body = `<main class="wrap">
-<section class="app-hero">
-  <img class="tile big" src="${o.icon}" alt="" width="128" height="128">
-  <div class="meta">
-    <h1>${esc(displayName(app))}</h1>
-    <p class="mono">package: ${esc(finalPackage(app, st))}</p>
-    <p class="mono">latest: ${esc(cur.version)}</p>
-    <div class="actions">
-      <a class="btn filled" href="${esc(cur.url)}">${ICON.download} Download APK</a>
-      <button class="btn outlined" data-share="${esc(`${o.url}/apps/${app.id}/`)}" data-title="${esc(displayName(app))}">${ICON.share} Share</button>
-      <a class="btn outlined" href="${esc(cfg.settings.relevanceUrl)}/recipe#${o.recipe}">${ICON.flask} Use this recipe</a>
-    </div>
-  </div>
-  <img class="art" src="../../assets/storefront.webp" alt="" aria-hidden="true">
-</section>
-${warning}
-${o.shots.length ? `<section class="shots">${o.shots.map((s) => `<button class="shot" data-zoom="${s}"><img src="${s}" alt="Screenshot" loading="lazy"></button>`).join("")}</section>` : ""}
-<section class="two">
-  <article class="card reveal"><h2>Description</h2><div class="desc scroll">${app.listing?.description || app.listing?.summary ? sanitizeHtml(app.listing?.description || `<p>${esc(app.listing?.summary || "")}</p>`) : '<p class="muted">No description yet.</p>'}</div></article>
-  <article class="card reveal"><h2>Patches applied${cur.patches.length ? ` <span class="count">${cur.patches.length}</span>` : ""}</h2>${cur.patches.length ? `${cur.patches.length > 10 ? `<label class="filter">${ICON.search}<input type="search" placeholder="Filter ${cur.patches.length} patches" data-filter="patches" aria-label="Filter patches"></label>` : ""}<ul class="checks scroll" id="patches">${cur.patches.map((p) => `<li>${ICON.check}<span>${esc(p)}</span></li>`).join("")}</ul><p class="muted none" hidden>No patch matches.</p>` : `<p class="muted">${app.customize?.name || app.customize?.icon || app.customize?.packageName ? "Basic modifications only (name, icon or package)." : "Unmodified — passed on exactly as released."}</p>`}</article>
-</section>
-<section class="two">
-  <article class="card reveal"><h2>Versions</h2><div class="scroll"><table class="versions"><thead><tr><th>Version</th><th>Date</th><th>Size</th><th></th></tr></thead><tbody>${versions}</tbody></table></div></article>
-  ${fdroidCard(o.fdroidAdd, 2)}
-</section>
-</main>
-<dialog id="zoom"><img alt=""></dialog>`;
-  return shell(cfg, `${displayName(app)} · ${cfg.settings.store?.title || "My apps"}`, body, 2);
-}
-var ICON = {
-  search: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="m19.6 21-6.3-6.3q-.75.6-1.72.95T9.5 16q-2.73 0-4.61-1.89T3 9.5t1.89-4.61T9.5 3t4.61 1.89T16 9.5q0 1.1-.35 2.08T14.7 13.3l6.3 6.3zM9.5 14q1.88 0 3.19-1.31T14 9.5t-1.31-3.19T9.5 5 6.31 6.31 5 9.5t1.31 3.19T9.5 14"/></svg>',
-  download: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 15.6 7.4 11l1.4-1.4 2.2 2.2V4h2v7.8l2.2-2.2 1.4 1.4zM6 20q-.8 0-1.4-.6T4 18v-3h2v3h12v-3h2v3q0 .8-.6 1.4T18 20z"/></svg>',
-  share: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M17 22q-1.2 0-2.1-.9T14 19l.1-.7-7-4.1q-.4.4-.9.6T5 15q-1.2 0-2.1-.9T2 12t.9-2.1T5 9q.6 0 1.2.2t.9.6l7-4.1L14 5q0-1.2.9-2.1T17 2t2.1.9T20 5t-.9 2.1T17 8q-.6 0-1.2-.2t-.9-.6l-7 4.1.1.7-.1.7 7 4.1q.4-.4.9-.6T17 16q1.2 0 2.1.9T20 19t-.9 2.1T17 22"/></svg>',
-  flask: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M5 21q-1.3 0-1.8-1.1t.2-2.1L9 10V5H8V3h8v2h-1v5l5.6 7.8q.7 1 .2 2.1T19 21zm2-3h10l-3.4-5H10.4z"/></svg>',
-  copy: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M9 18q-.8 0-1.4-.6T7 16V4q0-.8.6-1.4T9 2h9q.8 0 1.4.6T20 4v12q0 .8-.6 1.4T18 18zm0-2h9V4H9zm-4 6q-.8 0-1.4-.6T3 20V6h2v14h11v2z"/></svg>',
-  check: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor"/><path fill="#fff" d="m10.6 16.2 7-7-1.4-1.4-5.6 5.6-2.8-2.8-1.4 1.4z"/></svg>',
-  external: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M5 21q-.8 0-1.4-.6T3 19V5q0-.8.6-1.4T5 3h7v2H5v14h14v-7h2v7q0 .8-.6 1.4T19 21zm4.7-5.3-1.4-1.4L17.6 5H14V3h7v7h-2V6.4z"/></svg>',
-  warn: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M1 21 12 2l11 19zm11-3q.4 0 .7-.3t.3-.7-.3-.7-.7-.3-.7.3-.3.7.3.7.7.3m-1-3h2v-5h-2z"/></svg>'
-}, STYLE = `
-:root{--bg:#f6eee3;--surface:#fbf6ef;--container:#f1e6d7;--sand:#e8d9c4;--text:#3a2a1f;--muted:#7a6858;--olive:#5f6b2e;--olive-c:#dfe4bb;--terra:#c0664a;--terra-c:#f6d8cb;--outline:#dccdb9;--warn:#fbe7bf;--shadow:0 1px 2px rgba(80,50,20,.06),0 6px 24px rgba(80,50,20,.08)}
-@media (prefers-color-scheme:dark){:root{--bg:#1d1814;--surface:#26201a;--container:#2f2820;--sand:#3a3128;--text:#f2e8db;--muted:#bba893;--olive:#c7d08f;--olive-c:#434a20;--terra:#eb9a80;--terra-c:#5a2e21;--outline:#4a3f33;--warn:#4f3d18;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 28px rgba(0,0,0,.35)}.art{filter:saturate(.8) brightness(.8)}}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-html,body{overflow-x:hidden}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 Roboto,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-a{color:inherit}.mono,code{font-family:"Roboto Mono",ui-monospace,monospace;font-size:.86em}.muted{color:var(--muted)}
-.top{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:14px clamp(16px,4vw,40px);background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(12px)}
-.brand{display:flex;gap:10px;align-items:center;text-decoration:none;font-weight:800;font-size:1.25rem}.brand img{border-radius:9px}
-.wrap{max-width:1120px;margin:0 auto;padding:0 clamp(16px,4vw,40px) 40px}
-.hero,.app-hero{position:relative;display:flex;gap:28px;align-items:center;min-height:260px;padding:24px 0}
-.hero-text{position:relative;z-index:1;max-width:520px}
-h1{font-size:clamp(2.2rem,5vw,3.4rem);line-height:1.05;margin:0 0 10px;font-weight:900;letter-spacing:-.02em}
-h2{margin:0 0 12px;font-size:1.3rem;font-weight:800}
-.art{position:absolute;right:-20px;top:0;height:100%;max-width:62%;object-fit:contain;opacity:.95;-webkit-mask-image:radial-gradient(ellipse 70% 70% at 60% 50%,#000 55%,transparent 100%);mask-image:radial-gradient(ellipse 70% 70% at 60% 50%,#000 55%,transparent 100%);z-index:0;pointer-events:none;animation:drift 18s ease-in-out infinite alternate}
-@keyframes drift{to{transform:translate3d(-10px,4px,0) scale(1.02)}}
-.app-hero .meta{position:relative;z-index:1}.app-hero p{margin:2px 0;color:var(--muted)}
-.tile{border-radius:22%;box-shadow:var(--shadow);background:var(--surface);object-fit:cover}.tile.big{width:128px;height:128px;position:relative;z-index:1;animation:pop .6s cubic-bezier(.2,1.4,.4,1) both}
-@keyframes pop{from{transform:scale(.6);opacity:0}}
-.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-.btn{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:11px 20px;font:500 .95rem Roboto,sans-serif;text-decoration:none;cursor:pointer;transition:transform .2s cubic-bezier(.2,.9,.3,1.3),box-shadow .2s,background .2s;position:relative;overflow:hidden}
-.btn:hover{transform:translateY(-2px);box-shadow:var(--shadow)}.btn:active{transform:scale(.96)}
-.btn.filled{background:var(--olive);color:var(--bg)}.btn.outlined{background:var(--surface);color:var(--text);box-shadow:inset 0 0 0 1px var(--outline)}.btn.tonal{background:var(--terra);color:#fff}.btn.sm{padding:8px 16px;font-size:.85rem}
-.icon-btn{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--muted);cursor:pointer;transition:background .2s,color .2s,transform .2s}.icon-btn:hover{background:var(--container);color:var(--text);transform:scale(1.08)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin:12px 0 28px}
-.app-card{display:flex;gap:14px;padding:18px;border-radius:24px;background:var(--surface);box-shadow:var(--shadow);text-decoration:none;transition:transform .35s cubic-bezier(.2,.9,.3,1.2),box-shadow .35s}.app-card:hover{transform:translateY(-4px) rotate(-.3deg)}
-.app-card>div{min-width:0}.app-card .mono{overflow-wrap:anywhere}.app-hero .meta{min-width:0}.app-hero .mono{overflow-wrap:anywhere}.app-card h3{margin:0;font-size:1.1rem}.app-card p{margin:2px 0}.app-card .sum{font-size:.9rem;color:var(--muted);margin-top:6px}
-.card{background:var(--surface);border-radius:24px;padding:22px;box-shadow:var(--shadow)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0}@media(max-width:760px){.fdroid{flex-direction:column;align-items:stretch}.fdroid .qr{align-self:center}.two{grid-template-columns:1fr}.art{opacity:.35;max-width:100%}.app-hero{flex-direction:column;align-items:flex-start}}
-.shots{display:flex;gap:14px;overflow-x:auto;padding:10px 2px 18px;scroll-snap-type:x mandatory}
-.shot{flex:0 0 auto;border:0;padding:0;background:none;cursor:zoom-in;scroll-snap-align:start;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);transition:transform .3s}.shot:hover{transform:translateY(-4px)}.shot img{display:block;height:340px;width:auto}
-.checks{list-style:none;padding:0;margin:0}.checks li{display:flex;gap:10px;align-items:center;padding:6px 0;color:var(--text)}.checks svg{color:var(--olive);flex:0 0 auto}
-.versions{width:100%;border-collapse:collapse}.versions th{font-weight:500;color:var(--muted);text-align:left;font-size:.85rem;padding:6px}.versions td{padding:6px;border-top:1px solid var(--outline)}.versions tr{transition:background .2s}.versions tbody tr:hover{background:var(--container)}
-.fdroid{display:flex;gap:20px;justify-content:space-between;align-items:center;margin:18px 0}.fdroid .qr{background:#fff;padding:10px;border-radius:14px;flex:0 0 auto}
-.copy-row{display:flex;align-items:center;gap:6px;background:var(--container);border-radius:12px;padding:4px 4px 4px 12px;margin:10px 0 14px;overflow:hidden}.copy-row code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.notice{display:flex;gap:10px;align-items:center;background:var(--warn);border-radius:16px;padding:12px 16px;margin:6px 0 10px}
-.foot{text-align:center;padding:30px 16px 50px;color:var(--muted);font-size:.85rem}.relevance-link{display:inline-flex;gap:6px;align-items:center;color:var(--terra);font-weight:500;font-size:1rem}
-.desc p{margin:.4em 0}
-dialog#zoom{border:0;padding:0;background:transparent;max-width:92vw;max-height:92vh}dialog#zoom::backdrop{background:rgba(30,20,10,.6);backdrop-filter:blur(4px)}dialog#zoom img{max-height:90vh;max-width:90vw;border-radius:18px}
-.reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.2,1)}.reveal.in{opacity:1;transform:none}
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);opacity:0;background:var(--text);color:var(--bg);padding:10px 18px;border-radius:12px;transition:.35s cubic-bezier(.2,.9,.3,1.2)}.toast.show{transform:translate(-50%,0);opacity:1}
-/* grid/flex children may shrink below their longest word (the long F-Droid URL) */
-.two>*,.fdroid>div,.copy-row code,.desc{min-width:0}.desc{overflow-wrap:anywhere}.desc img{max-width:100%;height:auto}
-/* long lists scroll inside their card */
-@property --ft{syntax:'<length>';inherits:false;initial-value:0px}@property --fb{syntax:'<length>';inherits:false;initial-value:0px}
-.scroll{max-height:360px;overflow-y:auto;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(#0000 0,#000 var(--ft),#000 calc(100% - var(--fb)),#0000 100%);mask-image:linear-gradient(#0000 0,#000 var(--ft),#000 calc(100% - var(--fb)),#0000 100%);transition:--ft .35s ease,--fb .35s ease;scrollbar-width:thin;scrollbar-color:var(--outline) transparent}
-.scroll.above{--ft:32px}.scroll.below{--fb:44px}.scroll.over{padding-right:6px}
-h2 .count{display:inline-block;vertical-align:middle;margin-left:6px;padding:1px 10px;border-radius:99px;background:var(--container);color:var(--muted);font-size:.8rem;font-weight:600;font-family:"Roboto Mono",ui-monospace,monospace}
-.filter{display:flex;align-items:center;gap:8px;margin:-2px 0 10px;padding:8px 12px;border-radius:12px;background:var(--container);color:var(--muted);transition:box-shadow .2s}.filter:focus-within{box-shadow:0 0 0 2px var(--olive)}
-.filter input{flex:1;min-width:0;border:0;background:none;font:inherit;color:var(--text);outline:none}
-.checks li.hide{display:none}
-html,body{overflow-x:clip}.two>.fdroid{margin:0}.fdroid>div{flex:1}
-@media(max-width:760px){.fdroid{flex-direction:column;align-items:stretch}.fdroid .qr{align-self:center}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
-`, SCRIPT = `
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.08});
-document.querySelectorAll('.reveal').forEach((el,i)=>{el.style.transitionDelay=(i%6)*60+'ms';io.observe(el)});
-function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);requestAnimationFrame(()=>d.classList.add('show'));setTimeout(()=>{d.classList.remove('show');setTimeout(()=>d.remove(),400)},1800)}
-document.addEventListener('click',async e=>{const c=e.target.closest('[data-copy]');if(c){await navigator.clipboard.writeText(c.dataset.copy);toast('Copied')}
-const s=e.target.closest('[data-share]');if(s){const url=s.dataset.share;if(navigator.share){try{await navigator.share({title:s.dataset.title,url})}catch{}}else{await navigator.clipboard.writeText(url);toast('Link copied')}}
-const z=e.target.closest('[data-zoom]');if(z){const d=document.getElementById('zoom');d.querySelector('img').src=z.dataset.zoom;d.showModal()}
-if(e.target.id==='zoom')e.target.close()});
-document.querySelectorAll('.scroll').forEach(el=>{let r=0;const u=()=>{r=0;const m=el.scrollHeight-el.clientHeight;el.classList.toggle('over',m>2);el.classList.toggle('above',el.scrollTop>2);el.classList.toggle('below',el.scrollTop<m-2)};const q=()=>r||(r=requestAnimationFrame(u));el.addEventListener('scroll',q,{passive:true});new ResizeObserver(q).observe(el);u()});
-document.querySelectorAll('[data-filter]').forEach(inp=>{const list=document.getElementById(inp.dataset.filter);const none=list.nextElementSibling;inp.addEventListener('input',()=>{const q=inp.value.trim().toLowerCase();let n=0;for(const li of list.children){const hit=!q||li.textContent.toLowerCase().includes(q);li.classList.toggle('hide',!hit);n+=hit}none.hidden=n>0;list.scrollTop=0;list.dispatchEvent(new Event('scroll'))})});
-`;
 
 // engine/main.ts
 var argv = process.argv.slice(2), cmd = argv[0], arg = (k, d = "") => {
@@ -3296,9 +2212,12 @@ async function main() {
       case "sign":
         await sign(app);
         break;
-      case "publish":
-        await publish(app), await resolveIssues(loadConfig().apps.find((a) => a.id === app));
+      case "publish": {
+        let { reinstall } = await publish(app);
+        if (await resolveIssues(loadConfig().apps.find((a) => a.id === app)), reinstall)
+          await tellReinstall(app);
         break;
+      }
       case "skipped":
         await finishSkipped(app);
         break;
