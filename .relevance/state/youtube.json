@@ -1,6 +1,6 @@
 {
   "appId": "youtube",
-  "status": "needs-review",
+  "status": "ok",
   "releases": [
     {
       "version": "21.23.492",
@@ -309,16 +309,7 @@
   },
   "configHash": "019af8ed481f94bf",
   "patchVersion": "2.4.0",
-  "attention": {
-    "kind": "selection-changed",
-    "message": "Patches you picked are no longer offered by Morphe 2.8.0: GmsCore support, PoToken provider, Skip live Shorts",
-    "at": "2026-12-26T11:18:42.059Z",
-    "details": [
-      "GmsCore support",
-      "PoToken provider",
-      "Skip live Shorts"
-    ]
-  },
+  "attention": null,
   "checkedAt": "2026-12-26T11:18:42.059Z",
   "latestAvailable": "21.47.483-SECONDARY"
 }
