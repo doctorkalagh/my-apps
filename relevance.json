@@ -468,7 +468,7 @@
           "id": "cmy6b1r6z",
           "name": "History filter",
           "description": "",
-          "url": "https://github.com/oxcl/relevance/releases/download/youtube-history-filter-1/history-filter.mpp",
+          "url": "https://github.com/oxcl/relevance/releases/download/youtube-history-filter-3/history-filter-3.mpp",
           "enabled": true
         }
       ],
@@ -492,7 +492,7 @@
       },
       "enabled": true,
       "createdAt": "2026-12-27T20:26:03.707Z",
-      "updatedAt": "2026-12-27T20:33:06.841Z",
+      "updatedAt": "2026-12-27T21:40:37.175Z",
       "iconUrl": "https://image-eo.winudf.com/v2/image1/Y29tLmdvb2dsZS5hbmRyb2lkLnlvdXR1YmVfaWNvbl8xNzgwNDE4NDgzXzA0OA/icon.png?w=512&fakeurl=1",
       "patchSourceId": "morphe"
     },
