@@ -22,31 +22,5 @@
     }
   },
   "patchSources": [],
-  "apps": [
-    {
-      "id": "microg-re",
-      "name": "MicroG-RE",
-      "packageName": "app.revanced.android.gms",
-      "source": {
-        "type": "github",
-        "url": "https://github.com/MorpheApp/MicroG-RE",
-        "assetPattern": "^microg-[\\w.]+\\.apk$"
-      },
-      "tool": "none",
-      "patches": [],
-      "customPatches": [],
-      "pin": null,
-      "customize": {},
-      "listing": {
-        "summary": "Morphe's MicroG build, so patched Google apps can sign in.",
-        "description": "<p>Morphe's MicroG build, so patched Google apps can sign in.</p><p>YouTube patched without root can't use Google Play services, so it needs MicroG for sign-in, notifications and casting.</p>",
-        "category": "System",
-        "website": "https://github.com/MorpheApp/MicroG-RE",
-        "screenshots": []
-      },
-      "enabled": true,
-      "createdAt": "2026-11-27T23:53:27.219Z",
-      "updatedAt": "2026-11-27T23:53:27.219Z"
-    }
-  ]
+  "apps": []
 }
