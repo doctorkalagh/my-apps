@@ -1,5 +1,5 @@
 // shared/types.ts
-var ENGINE_VERSION = "1.6.0";
+var ENGINE_VERSION = "1.6.1";
 
 // engine/build.ts
 import { copyFileSync as copyFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync4, readdirSync, readFileSync as readFileSync3, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
@@ -2037,9 +2037,12 @@ async function checkUpdates(only) {
 }
 
 // shared/companions.ts
-function companionIcon(app) {
+var GONE = /^https:\/\/raw\.githubusercontent\.com\/MorpheApp\/MicroG-RE\/.*\/ic_app\.png$/;
+function sourceIcon(app) {
+  if (app.iconUrl && !GONE.test(app.iconUrl))
+    return app.iconUrl;
   if (/MorpheApp\/MicroG-RE/i.test(app.source.url))
-    return "https://raw.githubusercontent.com/MorpheApp/MicroG-RE/main/play-services-core/src/main/res/mipmap-xxxhdpi/ic_app.png";
+    return "https://relevance.digga.pw/companions/microg-re.png";
   if (/ReVanced\/GmsCore/i.test(app.source.url))
     return "https://raw.githubusercontent.com/ReVanced/GmsCore/main/play-services-core/src/main/res/mipmap-xxxhdpi/ic_app.png";
   return;
@@ -2115,7 +2118,7 @@ async function buildSite() {
 `);
     writeFileSync4(`${fd}/metadata/${pkg}.yml`, yml);
     let loc = `${fd}/metadata/${pkg}/en-US`;
-    mkdirSync6(`${loc}/phoneScreenshots`, { recursive: !0 }), await assetTo(app.customize?.icon?.path || app.iconUrl || companionIcon(app), `${loc}/icon.png`);
+    mkdirSync6(`${loc}/phoneScreenshots`, { recursive: !0 }), await assetTo(app.customize?.icon?.path || sourceIcon(app), `${loc}/icon.png`);
     let i = 1;
     for (let s of app.listing?.screenshots || [])
       await assetTo(s, `${loc}/phoneScreenshots/${i++}.png`);
