@@ -1,14 +1,29 @@
 {
   "appId": "microg-re",
-  "status": "building",
-  "releases": [],
+  "status": "ok",
+  "releases": [
+    {
+      "version": "8.0.1",
+      "versionCode": 255070354,
+      "tag": "microg-re-8.0.1-4530bd",
+      "date": "2026-12-27T20:33:41.070Z",
+      "size": 117881389,
+      "sha256": "23eaef180f0c7ac0cc8ea2a9ad8fbeb9ff354422947c7ad591ce54f473020e4f",
+      "apk": "app.morphe.android.gms_255070354_4530bd.apk",
+      "url": "https://github.com/doctorkalagh/my-apps/releases/download/microg-re-8.0.1-4530bd/app.morphe.android.gms_255070354_4530bd.apk",
+      "patches": [],
+      "tool": "none",
+      "sourceVersion": "8.0.1"
+    }
+  ],
   "history": [
     {
       "runId": 52167549992,
       "version": "8.0.1",
-      "status": "running",
+      "status": "success",
       "at": "2026-12-27T20:33:27.588Z",
-      "trigger": "manual"
+      "trigger": "manual",
+      "durationMs": 13728
     }
   ],
   "targetVersion": "8.0.1",
@@ -18,5 +33,20 @@
     ],
     "firstSeen": "2026-12-27T20:33:32.586Z",
     "version": "8.0.1"
-  }
+  },
+  "current": {
+    "version": "8.0.1",
+    "versionCode": 255070354,
+    "tag": "microg-re-8.0.1-4530bd",
+    "date": "2026-12-27T20:33:41.070Z",
+    "size": 117881389,
+    "sha256": "23eaef180f0c7ac0cc8ea2a9ad8fbeb9ff354422947c7ad591ce54f473020e4f",
+    "apk": "app.morphe.android.gms_255070354_4530bd.apk",
+    "url": "https://github.com/doctorkalagh/my-apps/releases/download/microg-re-8.0.1-4530bd/app.morphe.android.gms_255070354_4530bd.apk",
+    "patches": [],
+    "tool": "none",
+    "sourceVersion": "8.0.1"
+  },
+  "configHash": "4530bd9c31b2355e",
+  "attention": null
 }
