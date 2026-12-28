@@ -1,5 +1,5 @@
 // shared/types.ts
-var ENGINE_VERSION = "1.6.2";
+var ENGINE_VERSION = "1.6.5";
 
 // engine/build.ts
 import { copyFileSync as copyFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync4, readdirSync, readFileSync as readFileSync3, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
@@ -56,6 +56,10 @@ function heldBackText(kind) {
   if (kind === "check-failed")
     return "The app's source can't be reached at the moment, so updates may be late.";
   return "There is no newer version that the patches support and the app's source offers. This is the last good build.";
+}
+function bundleTool(url) {
+  let path = url.replace(/[?#].*$/, "");
+  return /\.mpp$/i.test(path) ? "morphe" : /\.rvp$/i.test(path) ? "revanced" : null;
 }
 function findPatch(index, name, pkg) {
   if (!index)
@@ -286,6 +290,7 @@ async function resolveSource(src, ctx) {
         website: meta.homepage || meta.html_url,
         iconUrl: meta.owner?.avatar_url,
         versions: withApk.map((r) => tagVersion(r.tag_name)),
+        dates: Object.fromEntries(withApk.map((r) => [tagVersion(r.tag_name), r.published_at])),
         latest: latest ? tagVersion(latest.tag_name) : void 0,
         assets: (latest?.assets || []).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url })),
         size: latest ? pickAsset(latest, src.assetPattern)?.size : void 0,
@@ -346,8 +351,12 @@ async function resolveSource(src, ctx) {
       })).values()].slice(0, 8), descHtml = html.match(/<div class="description-content"[^>]*>([\s\S]*?)<\/div>/)?.[1], description = ld?.description || (descHtml ? decodeHtml(descHtml.replace(/<br\s*\/?>/g, `
 `).replace(/<[^>]+>/g, "")).trim() : void 0), versions = null;
       try {
-        versions = sortVersionsDesc(Object.keys(await apkpureCodes(ctx, src.url)));
+        versions = regularVersions([...new Set((await apkpureVariants(pkg, (u, i) => ctx.fetch(u, i))).map((v) => v.version))]);
       } catch {}
+      if (!versions?.length)
+        try {
+          versions = sortVersionsDesc(Object.keys(await apkpureCodes(ctx, src.url)));
+        } catch {}
       return {
         packageName: pkg,
         name,
@@ -718,7 +727,7 @@ async function latestReleaseAsset(ownerRepo, re) {
       continue;
     let a = rel.assets.find((x) => re.test(x.name));
     if (a)
-      return { url: a.browser_download_url, name: a.name, tag: rel.tag_name };
+      return { url: a.browser_download_url, name: a.name, tag: rel.tag_name, date: rel.published_at };
   }
   throw Error(`No release asset matching ${re} in ${ownerRepo}`);
 }
@@ -739,15 +748,17 @@ var INDEX_BASE = "https://raw.githubusercontent.com/oxcl/relevance/index", BUILT
 async function resolveBundle(src) {
   if (src.id === "revanced" || /api\.revanced\.app/.test(src.url)) {
     let j = await (await fetch("https://api.revanced.app/v5/patches")).json();
-    return { url: j.download_url, version: j.version };
+    return { url: j.download_url, version: j.version, date: j.created_at };
   }
+  if (bundleTool(src.url) === "morphe" && src.tool === "revanced")
+    throw Error(`${decodeURIComponent(new URL(src.url).pathname.split("/").pop())} is a patch for Morphe, but the app is built with ReVanced. Switch the app to Morphe`);
   let ext = BUNDLE_EXT[src.tool] || /\.(rvp|mpp|jar)$/i;
   if (ext.test(new URL(src.url).pathname))
     return { url: src.url, version: new URL(src.url).pathname.split("/").pop() };
   let gh = src.url.match(/github\.com\/([^/]+)\/([^/#?]+)/);
   if (gh) {
     let a = await latestReleaseAsset(`${gh[1]}/${gh[2].replace(/\.git$/, "")}`, ext);
-    return { url: a.url, version: a.tag };
+    return { url: a.url, version: a.tag, date: a.date };
   }
   let gl = src.url.match(/gitlab\.com\/(.+?)\/?$/);
   if (gl) {
@@ -755,7 +766,7 @@ async function resolveBundle(src) {
     for (let r of rels) {
       let link = (r.assets?.links || []).find((l) => ext.test(l.name) || ext.test(l.url));
       if (link)
-        return { url: link.direct_asset_url || link.url, version: r.tag_name };
+        return { url: link.direct_asset_url || link.url, version: r.tag_name, date: r.released_at };
     }
     throw Error(`No patch bundle found in GitLab releases of ${gl[1]}`);
   }
@@ -870,14 +881,13 @@ async function indexSource(src) {
     return { ...base, version: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), patches: await indexLsposed() };
   let list = await tryPatchesList(src.url);
   if (list) {
-    let bundleUrl;
-    try {
-      bundleUrl = (await resolveBundle(src)).url;
-    } catch {}
-    return { ...base, version: list.version, bundleUrl, patches: list.patches };
+    let b = await resolveBundle(src).catch(() => null);
+    return { ...base, version: list.version, releasedAt: b?.date, bundleUrl: b?.url, patches: list.patches };
   }
   let { file, version } = await fetchBundle(src), cli = await fetchCli(src.tool), args = src.tool === "revanced" ? ["-jar", cli, "list-patches", "--index", "--packages", "--versions", "--options", "--universal-patches", "-p", file, "-b"] : ["-jar", cli, "list-patches", "-i", "-d", "-p", "-v", "-o", "-u", "--patches", file], out = await run("java", args, { quiet: !1 }), patches = parseListPatches(out);
-  return log(`Indexed ${patches.length} patches from ${src.name} ${version}`), { ...base, version, bundleUrl: (await resolveBundle(src)).url, patches };
+  log(`Indexed ${patches.length} patches from ${src.name} ${version}`);
+  let b = await resolveBundle(src);
+  return { ...base, version, releasedAt: b.date, bundleUrl: b.url, patches };
 }
 async function indexLsposed() {
   let mods = null;
@@ -968,7 +978,7 @@ async function notify(cfg, app, st) {
     `- Open in Relevance: ${appUrl}`,
     `- Build log: ${runUrl}`,
     "",
-    ...att.kind === "reinstall" ? [] : ["The last good build stays published until you act."]
+    ...att.kind === "reinstall" || !st.current ? [] : ["The last good build stays published until you act."]
   ].join(`
 `);
   if (n.issue)
@@ -1650,6 +1660,11 @@ function notApplied(tool, output, wanted) {
   let re = tool === "morphe" ? /^INFO: Applied: (.+?)\s*$/gm : /^INFO: "(.+)" succeeded\s*$/gm, done = new Set([...output.matchAll(re)].map((m) => m[1]));
   return [...new Set(wanted)].filter((n) => !done.has(n.trim()));
 }
+function blamesVersion(output) {
+  if (/OutOfMemoryError|No space left on device|OptionException|option value (?:is required|\S+ is invalid)|AaptException|brut\./i.test(output))
+    return !1;
+  return /incompatible with|Failed to match|fingerprint|Required value was null|NoSuchElementException|IndexOutOfBoundsException|NullPointerException|could(?: not|n't) find|not found/i.test(output);
+}
 async function patch(appId) {
   let cfg = loadConfig(), app = getApp(cfg, appId), p = loadPlan(), input = `${WORK}/current.apk`, out = `${WORK}/patched.apk`;
   if (app.tool === "none")
@@ -1687,10 +1702,18 @@ async function patch(appId) {
     let args = ["-jar", cli, "patch", ...patchArgs(app.tool, bundles), "--exclusive"], wanted = bundles.flatMap((b) => b.patches.map((x) => x.name));
     if (app.pin)
       args.push("-f");
+    if (app.tool === "morphe")
+      args.push("--continue-on-error");
     args.push("-o", out, "-t", `${WORK}/tmp`, input), log(`Applying ${wanted.length} patches with ${ps.name} ${main.version}`);
-    let missing = notApplied(app.tool, await run("java", args), wanted);
-    if (missing.length)
-      throw Error(`${missing.length} of ${wanted.length} patches were not applied: ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}`);
+    let output = await run("java", args).catch((e) => {
+      if (/^(?:SEVERE|ERROR): (?:Failed: |".+" failed)/m.test(e.output || ""))
+        return e.output;
+      throw e;
+    }), missing = notApplied(app.tool, output, wanted);
+    if (missing.length) {
+      let names = `${missing.length} of ${wanted.length} patches were not applied: ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}`, version = blamesVersion(output);
+      throw Object.assign(Error(version ? `${names}. They probably don't fit version ${p.version || "of the app"}` : names), { suspect: version ? "version" : "other" });
+    }
     ok(`All ${wanted.length} patches applied`);
   }
   if (!existsSync3(out))
@@ -1972,10 +1995,11 @@ async function fail(appId, opts) {
       s.failed = { key: attempt.key, kind, count: (s.failed?.key === attempt.key ? s.failed.count : 0) + 1 };
     s.attention = {
       kind,
-      message: kind === "build-failed" ? `Building ${version ? "version " + version : "the update"} failed${err.step ? ` during "${err.step}"` : ""}. The last good build stays published.` : message,
+      message: kind === "build-failed" ? `Building ${version ? "version " + version : "the update"} failed${err.step ? ` during "${err.step}"` : ""}.${s.current ? " The last good build stays published." : ""}` : message,
       at: (/* @__PURE__ */ new Date()).toISOString(),
       version,
-      details: [message]
+      details: [message],
+      ...err.suspect ? { suspect: err.suspect } : {}
     };
     let h = s.history.find((x) => x.runId === RUN_ID);
     if (h)
@@ -1988,7 +2012,7 @@ async function fail(appId, opts) {
 }
 function recordError(step, e) {
   let attention = e?.attention;
-  writeJson(`${WORK}/error.json`, { step, message: shortErr(e), attention });
+  writeJson(`${WORK}/error.json`, { step, message: shortErr(e), attention, suspect: e?.suspect });
 }
 
 // engine/check.ts
