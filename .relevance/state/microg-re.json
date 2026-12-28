@@ -48,5 +48,7 @@
     "sourceVersion": "8.0.1"
   },
   "configHash": "4530bd9c31b2355e",
-  "attention": null
+  "attention": null,
+  "checkedAt": "2026-12-28T13:44:07.138Z",
+  "latestAvailable": "8.0.1"
 }
