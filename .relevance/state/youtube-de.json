@@ -1,6 +1,6 @@
 {
   "appId": "youtube-de",
-  "status": "ok",
+  "status": "building",
   "releases": [
     {
       "version": "21.23.492",
@@ -163,6 +163,13 @@
     }
   ],
   "history": [
+    {
+      "runId": 52213053209,
+      "version": "21.23.492",
+      "status": "running",
+      "at": "2026-12-28T02:56:04.988Z",
+      "trigger": "manual"
+    },
     {
       "runId": 52180626468,
       "version": "21.23.492",
