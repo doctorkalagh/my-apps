@@ -1,0 +1,15 @@
+{
+  "appId": "instagram",
+  "status": "building",
+  "releases": [],
+  "history": [
+    {
+      "runId": 52253296234,
+      "version": "460.0.0.45.74",
+      "status": "running",
+      "at": "2026-12-28T08:05:43.729Z",
+      "trigger": "manual"
+    }
+  ],
+  "targetVersion": "460.0.0.45.74"
+}
