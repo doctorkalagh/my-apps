@@ -83,5 +83,7 @@
     "sourceVersion": "425.0.0.47.61"
   },
   "configHash": "714af78eb68c0058",
-  "patchVersion": "v6.2.1"
+  "patchVersion": "v6.2.1",
+  "checkedAt": "2026-12-28T13:44:12.151Z",
+  "latestAvailable": "460.0.0.45.74"
 }
