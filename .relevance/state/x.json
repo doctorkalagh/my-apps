@@ -1,14 +1,15 @@
 {
   "appId": "x",
-  "status": "building",
+  "status": "failed",
   "releases": [],
   "history": [
     {
       "runId": 52259895227,
       "version": "11.80.0-release.0",
-      "status": "running",
+      "status": "failure",
       "at": "2026-12-28T08:48:41.500Z",
-      "trigger": "manual"
+      "trigger": "manual",
+      "error": "No release asset matching /\\.(rvp|jar)$/i in oxcl/relevance"
     }
   ],
   "targetVersion": "11.80.0-release.0",
@@ -19,5 +20,20 @@
     ],
     "firstSeen": "2026-12-28T08:50:34.446Z",
     "version": "11.80.0-release.0"
+  },
+  "notice": "build-failed:11.80.0-release.0",
+  "failed": {
+    "key": "11.80.0-release.0|true|v6.2.1|8c4e184e5c24a8f3",
+    "kind": "build-failed",
+    "count": 1
+  },
+  "attention": {
+    "kind": "build-failed",
+    "message": "Building version 11.80.0-release.0 failed during \"patch\". The last good build stays published.",
+    "at": "2026-12-28T08:50:38.336Z",
+    "version": "11.80.0-release.0",
+    "details": [
+      "No release asset matching /\\.(rvp|jar)$/i in oxcl/relevance"
+    ]
   }
 }
