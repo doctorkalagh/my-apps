@@ -1,8 +1,15 @@
 {
   "appId": "instagram",
-  "status": "failed",
+  "status": "building",
   "releases": [],
   "history": [
+    {
+      "runId": 52289117543,
+      "version": "425.0.0.47.61",
+      "status": "running",
+      "at": "2026-12-28T11:52:03.360Z",
+      "trigger": "manual"
+    },
     {
       "runId": 52253296234,
       "version": "460.0.0.45.74",
@@ -12,7 +19,7 @@
       "error": "7 of 10 patches were not applied: Hide ads, Disable analytics, Remove build expired popup, Sanitize sharing links, Hide explore feed, Open links externally, Disable Reels scrolling"
     }
   ],
-  "targetVersion": "460.0.0.45.74",
+  "targetVersion": "425.0.0.47.61",
   "sourceCert": {
     "sha256": [
       "3a10c50c18ba937506c2875e9047be74f8fd8b86fae2ff9feaa50a81fcb4c014",
