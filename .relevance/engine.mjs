@@ -1,11 +1,29 @@
 // shared/types.ts
-var ENGINE_VERSION = "1.6.5";
+var ENGINE_VERSION = "1.7.0";
 
 // engine/build.ts
 import { copyFileSync as copyFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync4, readdirSync, readFileSync as readFileSync3, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { createHash as createHash2 } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { join as join2, resolve } from "node:path";
+
+// shared/lists.ts
+var BUILTIN_SOURCES = [
+  { id: "morphe", tool: "morphe", name: "Morphe", url: "https://github.com/MorpheApp/morphe-patches", builtin: !0 },
+  { id: "revanced", tool: "revanced", name: "ReVanced", url: "https://gitlab.com/ReVanced/revanced-patches", builtin: !0 },
+  { id: "lsposed", tool: "lspatch", name: "LSPosed modules", url: "https://modules.lsposed.org", builtin: !0 },
+  { id: "piko", tool: "morphe", name: "Piko", url: "https://github.com/crimera/piko", builtin: !0, about: "X and Instagram" },
+  { id: "rvx", tool: "morphe", name: "RVX", url: "https://github.com/anddea/revanced-patches", builtin: !0, about: "YouTube and YouTube Music" },
+  { id: "patcheddit", tool: "morphe", name: "Patcheddit", url: "https://github.com/wchill/patcheddit", builtin: !0, about: "Sync, rif and other Reddit apps" },
+  { id: "hushfacebook", tool: "morphe", name: "Hushfacebook", url: "https://github.com/SysAdminDoc/hushfacebook", builtin: !0, about: "Facebook" },
+  { id: "hushmessenger", tool: "morphe", name: "Hushmessenger", url: "https://github.com/SysAdminDoc/hushmessenger", builtin: !0, about: "Messenger" },
+  { id: "hushfeed", tool: "morphe", name: "Hushfeed", url: "https://github.com/SysAdminDoc/hushfeed", builtin: !0, about: "TikTok" },
+  { id: "hushtelegram", tool: "morphe", name: "HushTelegram", url: "https://github.com/SysAdminDoc/hushtelegram", builtin: !0, about: "Telegram" },
+  { id: "gboard", tool: "morphe", name: "Gboard patches", url: "https://github.com/jasonwu1994/gboard-patches", builtin: !0, about: "Gboard" },
+  { id: "google-photos", tool: "morphe", name: "Google Photos patches", url: "https://github.com/akash-sriram/morphe-google-photos", builtin: !0, about: "Google Photos" },
+  { id: "bearinmindcat", tool: "morphe", name: "BearInMindCat", url: "https://github.com/BearInMindCat/morphe-patches", builtin: !0, about: "Google Maps, Waze, Gmail and Samsung apps" }
+], mainSource = (tool) => BUILTIN_SOURCES.find((s) => s.tool === tool);
+var sourceOf = (all, tool, id) => all.find((s) => s.id === id && s.tool === tool) || mainSource(tool);
 
 // shared/logic.ts
 function compareVersions(a, b) {
@@ -86,10 +104,10 @@ function missingText(index, missing, pkg) {
 function versionsFor(p, pkg) {
   if (!p.packages || p.packages.length === 0)
     return null;
-  let c = p.packages.find((c) => c.packageName === pkg);
-  if (!c)
+  let mine = p.packages.filter((c) => c.packageName === pkg);
+  if (!mine.length)
     return [];
-  return c.versions && c.versions.length ? c.versions : null;
+  return mine.every((c) => c.versions?.length) ? [...new Set(mine.flatMap((c) => c.versions))] : null;
 }
 function pickTarget(index, pkg, selected, available, pin) {
   if (pin)
@@ -497,6 +515,10 @@ function fromPatchesList(j) {
       packageName: c.packageName,
       name: c.name || void 0,
       signatures: Array.isArray(c.signatures) && c.signatures.length ? c.signatures.map((x) => x.toLowerCase().replace(/[^0-9a-f]/g, "")) : void 0,
+      codes: (() => {
+        let all = (c.targets || []).map((t) => [t.version, Number(t.versionCodes?.ARM64_V8A)]).filter((x) => x[0] && x[1]);
+        return all.length ? Object.fromEntries(all) : void 0;
+      })(),
       versions: (() => {
         let v = c.targets ? c.targets.filter((t) => !t.isExperimental).map((t) => t.version).filter(Boolean) : c.versions || [];
         return v.length ? v : null;
@@ -737,11 +759,8 @@ function shortErr(e) {
 }
 
 // engine/patches.ts
-var INDEX_BASE = "https://raw.githubusercontent.com/oxcl/relevance/index", BUILTIN_SOURCES = [
-  { id: "revanced", tool: "revanced", name: "ReVanced", url: "https://gitlab.com/ReVanced/revanced-patches", builtin: !0 },
-  { id: "morphe", tool: "morphe", name: "Morphe", url: "https://github.com/MorpheApp/morphe-patches", builtin: !0 },
-  { id: "lsposed", tool: "lspatch", name: "LSPosed module repository", url: "https://modules.lsposed.org", builtin: !0 }
-], BUNDLE_EXT = {
+var INDEX_BASE = "https://raw.githubusercontent.com/oxcl/relevance/index";
+var BUNDLE_EXT = {
   revanced: /\.(rvp|jar)$/i,
   morphe: /\.(mpp|rvp|jar)$/i
 };
@@ -1235,13 +1254,8 @@ function renameTable(input, oldPkg, newPkg) {
 import { createReadStream, mkdirSync as mkdirSync3, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-async function remoteZipNames(url, size) {
-  let part = async (from, to) => {
-    let r = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } });
-    if (r.status !== 206)
-      return void await r.body?.cancel();
-    return Buffer.from(await r.arrayBuffer());
-  }, from = Math.max(0, size - 66000), tail = await part(from, size - 1), end = tail ? tail.lastIndexOf(Buffer.from([80, 75, 5, 6])) : -1;
+async function remoteZip(url, size, base = 0) {
+  let part = (from, to) => remotePart(url, base + from, base + to), from = Math.max(0, size - 66000), tail = await part(from, size - 1), end = tail ? tail.lastIndexOf(Buffer.from([80, 75, 5, 6])) : -1;
   if (!tail || end < 0)
     return null;
   let length = tail.readUInt32LE(end + 12), start = tail.readUInt32LE(end + 16);
@@ -1250,21 +1264,39 @@ async function remoteZipNames(url, size) {
   let dir = start >= from ? tail.subarray(start - from) : await part(start, start + length - 1);
   if (!dir)
     return null;
-  let names = [];
+  let out = [];
   for (let p = 0;p + 46 <= dir.length && dir.readUInt32LE(p) === 33639248; ) {
     let n = dir.readUInt16LE(p + 28);
-    names.push(dir.toString("utf8", p + 46, p + 46 + n)), p += 46 + n + dir.readUInt16LE(p + 30) + dir.readUInt16LE(p + 32);
+    out.push({ name: dir.toString("utf8", p + 46, p + 46 + n), stored: dir.readUInt16LE(p + 10) === 0, size: dir.readUInt32LE(p + 24), at: dir.readUInt32LE(p + 42) }), p += 46 + n + dir.readUInt16LE(p + 30) + dir.readUInt16LE(p + 32);
   }
-  return names;
+  return out;
+}
+async function remotePart(url, from, to) {
+  let r = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } });
+  if (r.status !== 206)
+    return void await r.body?.cancel();
+  return Buffer.from(await r.arrayBuffer());
+}
+async function inspect(v) {
+  let all = await remoteZip(v.url, v.size);
+  if (!all)
+    return { abis: null };
+  let told = abisOf(all.map((e) => e.name)), main = all.filter((e) => e.name.endsWith(".apk") && e.stored).sort((a, b) => b.size - a.size)[0];
+  if (told.length || !main)
+    return { abis: told };
+  let head = await remotePart(v.url, main.at, main.at + 29), inner = head && await remoteZip(v.url, main.size, main.at + 30 + head.readUInt16LE(26) + head.readUInt16LE(28));
+  if (!inner)
+    return { abis: told };
+  return { abis: abisOf(inner.map((e) => e.name)), dex: inner.filter((e) => /^classes\d*\.dex$/.test(e.name)).length };
 }
 function abisOf(names) {
   let found = names.map((n) => n.match(/^lib\/([^/]+)\//)?.[1] || n.match(/(?:^|[._/])(arm64_v8a|armeabi_v7a|armeabi|x86_64|x86)\.apk$/)?.[1]);
   return [...new Set(found.filter((a) => !!a).map((a) => a.startsWith("x86") ? a : a.replace("_", "-")))];
 }
-function rankVariants(list, usualCert) {
-  let score = (v) => {
+function rankVariants(list, usualCert, code) {
+  let most = Math.max(0, ...list.map((v) => v.dex || 0)), score = (v) => {
     let a = v.abis || [], runs = !a.length || a.includes("arm64-v8a");
-    return [v.cert === usualCert, runs, !a.length || a.includes("armeabi-v7a"), v.type === "APK"].map(Number);
+    return [v.cert === usualCert, runs, Number(v.versionCode) === code, v.dex === void 0 || v.dex * 4 >= most, !a.length || a.includes("armeabi-v7a"), v.type === "APK"].map(Number);
   };
   return [...list].sort((x, y) => {
     let a = score(x), b = score(y);
@@ -1284,18 +1316,18 @@ var checked = /* @__PURE__ */ new Map;
 function filesOf(pkg, version) {
   let key = `${pkg}@${version}`, p = checked.get(key);
   if (!p)
-    p = apkpureVariants(pkg).then((l) => Promise.all(l.filter((v) => v.version === version).map(async (v) => ({ ...v, abis: await remoteZipNames(v.url, v.size).then((n) => n && abisOf(n)) })))), p.catch(() => checked.delete(key)), checked.set(key, p);
+    p = apkpureVariants(pkg).then((l) => Promise.all(l.filter((v) => v.version === version).map(async (v) => ({ ...v, ...await inspect(v) })))), p.catch(() => checked.delete(key)), checked.set(key, p);
   return p;
 }
 async function runsOn64Bit(pkg, version) {
   let cert = usualCert(await apkpureVariants(pkg)), files = await filesOf(pkg, version), own = files.filter((v) => v.cert === cert);
   return (own.length ? own : files).some((v) => !v.abis?.length || v.abis.includes("arm64-v8a"));
 }
-async function apkpureDownload(pkg, version) {
+async function apkpureDownload(pkg, version, code) {
   let listing = await apkpureVariants(pkg), same = await filesOf(pkg, version);
   if (!same.length)
     throw Error(`APKPure doesn't offer ${pkg} ${version}`);
-  let [best] = rankVariants(same, usualCert(listing)), kind = best.abis?.length ? best.abis.join(", ") : best.abis ? "any processor" : "unknown processor";
+  let [best] = rankVariants(same, usualCert(listing), code), kind = best.abis?.length ? best.abis.join(", ") : best.abis ? "any processor" : "unknown processor";
   if (info(`Downloading ${pkg} ${version} from APKPure (${best.type}, ${kind}${same.length > 1 ? `, best of ${same.length} files` : ""})`), best.abis?.length && !best.abis.includes("arm64-v8a"))
     warn(`APKPure only has ${version} for ${best.abis.join(", ")}. Recent phones, which are 64-bit only, can't install it.`);
   let dir = join(WORK, "apkpure");
@@ -1354,6 +1386,12 @@ async function sourceDownload(app, version) {
     throw Object.assign(Error(`F-Droid doesn't offer version ${version}, which your patches need`), { attention: "no-compatible-version" });
   return dl;
 }
+function codeFor(index, app, version) {
+  for (let s of app.patches)
+    for (let c of findPatch(index, s.name, app.packageName)?.packages || [])
+      if (c.packageName === app.packageName && c.codes?.[version])
+        return c.codes[version];
+}
 function expectedSignatures(index, pkg) {
   let sigs = /* @__PURE__ */ new Set;
   for (let p of index?.patches || [])
@@ -1403,8 +1441,7 @@ function getApp(cfg, id) {
 function patchSourceFor(cfg, app) {
   if (app.tool === "none")
     return null;
-  let all = [...BUILTIN_SOURCES, ...cfg.patchSources || []];
-  return all.find((s) => s.id === app.patchSourceId && s.tool === app.tool) || all.find((s) => s.builtin && s.tool === app.tool) || null;
+  return sourceOf([...BUILTIN_SOURCES, ...cfg.patchSources || []], app.tool, app.patchSourceId) || null;
 }
 function buildTools() {
   let sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT || "/usr/local/lib/android/sdk", dir = join2(sdk, "build-tools"), vers = readdirSync(dir).sort((a, b) => b.localeCompare(a, void 0, { numeric: !0 }));
@@ -1456,6 +1493,7 @@ async function plan(appId, opts) {
     patchVersion: index?.version,
     bundleUrl: index?.bundleUrl,
     expectedSignatures: expectedSignatures(index, app.packageName),
+    versionCode: version ? codeFor(index, app, version) : void 0,
     expectedFrom: index ? `${index.name} ${index.version}` : void 0,
     skip: Boolean(same && !opts.force),
     rebuild: needsRebuild(app),
@@ -1499,7 +1537,7 @@ async function fetchApk(appId) {
   let raw = `${WORK}/download.bin`;
   if (p.download.url.startsWith("apkpure:")) {
     let [pkg, ver] = p.download.url.slice(8).split("@");
-    renameSync(await apkpureDownload(pkg, ver), raw);
+    renameSync(await apkpureDownload(pkg, ver, p.versionCode), raw);
   } else {
     info(`Fetching ${app.name} ${p.version ?? ""} from ${new URL(p.download.url).host}`);
     let headers = {};
@@ -1699,8 +1737,11 @@ async function patch(appId) {
     }
     let index = await loadIndex(ps), selected = app.patches.map((x) => ({ name: findPatch(index, x.name, app.packageName)?.name ?? x.name, options: { ...x.options || {} } })), handled = await brandWithPatches(app, index, selected);
     bundles[0].patches.unshift(...selected), writeJson(`${WORK}/branding.json`, handled);
-    let args = ["-jar", cli, "patch", ...patchArgs(app.tool, bundles), "--exclusive"], wanted = bundles.flatMap((b) => b.patches.map((x) => x.name));
-    if (app.pin)
+    let args = ["-jar", cli, "patch", ...patchArgs(app.tool, bundles), "--exclusive"], wanted = bundles.flatMap((b) => b.patches.map((x) => x.name)), listed = app.patches.every((x) => {
+      let def = findPatch(index, x.name, app.packageName), v = def && versionsFor(def, app.packageName);
+      return !v || p.version && v.includes(p.version);
+    });
+    if (app.pin || app.tool === "morphe" && listed)
       args.push("-f");
     if (app.tool === "morphe")
       args.push("--continue-on-error");
@@ -2037,6 +2078,9 @@ async function indexBuiltin(outDir) {
       writeFileSync3(`${outDir}/${src.id}.json`, JSON.stringify(idx)), ok(`${src.name}: ${idx.patches.length} entries (${idx.version})`);
     } catch (e) {
       warn(`Could not index ${src.name}: ${shortErr(e)}`);
+      let old = await fetch(`${INDEX_BASE}/${src.id}.json`).then((r) => r.ok ? r.text() : null).catch(() => null);
+      if (old)
+        writeFileSync3(`${outDir}/${src.id}.json`, old);
     }
 }
 var GIVE_UP_AFTER = 3, TELL_AFTER = 259200000;
