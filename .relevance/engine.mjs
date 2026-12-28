@@ -1,5 +1,5 @@
 // shared/types.ts
-var ENGINE_VERSION = "1.6.1";
+var ENGINE_VERSION = "1.6.2";
 
 // engine/build.ts
 import { copyFileSync as copyFileSync2, existsSync as existsSync3, mkdirSync as mkdirSync4, readdirSync, readFileSync as readFileSync3, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
@@ -44,7 +44,8 @@ function wouldDowngrade(st, target, hash, pin) {
   let cur = st.current && (st.current.sourceVersion ?? st.current.version), plain = /^v?\d+(\.\d+)+$/i;
   return Boolean(!pin && cur && target && st.configHash === hash && plain.test(cur) && plain.test(target) && compareVersions(target, cur) < 0);
 }
-var downgradeText = (name, target, st, tool) => `The newest ${name} that ${tool} supports and the source offers is now ${target}, older than the ${st.current.version} you have. Android doesn't install an older version over a newer one, so your last build stays. Updates resume by themselves once a newer version fits. To move to ${target} now, press Rebuild and uninstall the app before installing it.`, attemptKey = (target, available, patchVersion, hash) => [target ?? "", available && target ? available.includes(target) : "", patchVersion ?? "", hash].join("|");
+var downgradeText = (name, target, st, tool) => `The newest ${name} that ${tool} supports and the source offers is now ${target}, older than the ${st.current.version} you have. Android doesn't install an older version over a newer one, so your last build stays. Updates resume by themselves once a newer version fits. To move to ${target} now, press Rebuild and uninstall the app before installing it.`;
+var attemptKey = (target, available, patchVersion, hash) => [target ?? "", available && target ? available.includes(target) : "", patchVersion ?? "", hash].join("|");
 function heldBackText(kind) {
   if (kind === "build-failed")
     return "An update is available but its build is failing. This is the last good build.";
@@ -151,6 +152,88 @@ function formatBytes(n) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
+// shared/apkpure.ts
+function decode(b) {
+  let out = /* @__PURE__ */ new Map, i = 0, varint = () => {
+    let r = 0;
+    for (let s = 0;; s += 7) {
+      if (i >= b.length)
+        throw Error("truncated");
+      let x = b[i++];
+      if (r += (x & 127) * 2 ** s, x < 128)
+        return r;
+    }
+  };
+  while (i < b.length) {
+    let tag = varint(), kind = tag & 7, v;
+    if (kind === 0)
+      v = varint();
+    else {
+      let n = kind === 2 ? varint() : kind === 1 ? 8 : kind === 5 ? 4 : NaN;
+      if (!(i + n <= b.length))
+        throw Error("truncated");
+      v = b.subarray(i, i + n), i += n;
+    }
+    let f = Math.floor(tag / 8);
+    out.set(f, [...out.get(f) || [], v]);
+  }
+  return out;
+}
+var all = (m, f) => (m?.get(f) || []).filter((v) => typeof v !== "number"), sub = (m, f) => all(m, f)[0] ? decode(all(m, f)[0]) : null, text = (m, f) => all(m, f)[0] ? (/* @__PURE__ */ new TextDecoder()).decode(all(m, f)[0]) : "";
+function parseListing(bytes, pkg) {
+  let out = [];
+  for (let raw of all(sub(sub(decode(bytes), 1), 7), 2)) {
+    let entry = decode(raw);
+    if (text(entry, 1) !== "version_list")
+      continue;
+    let app = sub(sub(entry, 3), 2), file = sub(app, 24), v = {
+      version: text(app, 6),
+      versionCode: text(app, 5),
+      cert: text(app, 7).toLowerCase(),
+      type: text(file, 8),
+      url: text(file, 9),
+      size: Number(file?.get(4)?.[0] || 0),
+      sha1: text(file, 3).toLowerCase(),
+      date: text(app, 36),
+      name: text(app, 1),
+      description: text(app, 10),
+      icon: text(sub(sub(app, 27), 1), 1)
+    };
+    if (text(app, 4) === pkg && v.version && /^https:\/\//.test(v.url) && /^[0-9a-f]{40}$/.test(v.sha1))
+      out.push(v);
+  }
+  return out;
+}
+var cache = /* @__PURE__ */ new Map;
+function apkpureVariants(pkg, get) {
+  if (get)
+    return fetchVariants(pkg, get);
+  let p = cache.get(pkg);
+  if (!p)
+    p = fetchVariants(pkg, (u, i) => fetch(u, i)), p.catch(() => cache.delete(pkg)), cache.set(pkg, p);
+  return p;
+}
+async function fetchVariants(pkg, get) {
+  let url = `https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=${encodeURIComponent(pkg)}`, headers = { "x-cv": "3172501", "x-sv": "36", "x-abis": "arm64-v8a,armeabi-v7a,armeabi,x86,x86_64", "x-gp": "1" };
+  for (let i = 0;; i++) {
+    let r = await get(url, { headers });
+    if (r.ok) {
+      let list = parseListing(new Uint8Array(await r.arrayBuffer()), pkg);
+      if (!list.length)
+        throw Error(`APKPure lists no versions for ${pkg}`);
+      return list;
+    }
+    if (i >= 2 || r.status < 500 && r.status !== 429)
+      throw Error(`APKPure's version list for ${pkg} responded ${r.status}`);
+    await new Promise((res) => setTimeout(res, 5000 * (i + 1)));
+  }
+}
+function regularVersions(list) {
+  let regular = list.filter((v) => !/-(SECONDARY|EXTENDED)$/.test(v));
+  return sortVersionsDesc(regular.length ? regular : list);
+}
+var apkpureVersions = async (pkg) => regularVersions((await apkpureVariants(pkg)).map((v) => v.version));
+
 // shared/sources.ts
 var PKG_RE = /^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$/;
 function sourceAutoUpdates(t) {
@@ -173,6 +256,10 @@ async function gh(ctx, path) {
   if (ctx.githubToken)
     headers.Authorization = `Bearer ${ctx.githubToken}`;
   let r = await ctx.fetch(`https://api.github.com${path}`, { headers });
+  if (r.status === 404)
+    throw Error(`GitHub has nothing at ${path.split("/").slice(2, 4).join("/")}, or it is private`);
+  if (r.status === 403 || r.status === 429)
+    throw Error("GitHub gets too many questions right now. Try again in a few minutes.");
   if (!r.ok)
     throw Error(`GitHub API ${r.status} for ${path}`);
   return r.json();
@@ -225,8 +312,25 @@ async function resolveSource(src, ctx) {
     }
     case "apkpure": {
       let { pkg, page } = apkpurePage(src.url), res = await ctx.fetch(page, { headers: ua(ctx), redirect: "follow" });
-      if (!res.ok && !(res.status === 403 && ctx.resolver))
-        throw Error(`APKPure responded ${res.status}`);
+      if (!res.ok) {
+        let list = await apkpureVariants(pkg, (u, i) => ctx.fetch(u, i)).catch(() => null);
+        if (list) {
+          let versions = regularVersions([...new Set(list.map((v) => v.version))]), v = list.find((x) => x.version === versions[0]) || list[0];
+          return {
+            packageName: pkg,
+            name: v.name || pkg,
+            summary: v.description ? summarize(v.description) : void 0,
+            description: v.description || void 0,
+            iconUrl: v.icon ? v.icon.replace(/([?&])w=\d+/, "$1w=512") : void 0,
+            website: page,
+            latest: versions[0],
+            versions,
+            autoUpdates: !0
+          };
+        }
+        if (!(res.status === 403 && ctx.resolver))
+          throw Error(`APKPure responded ${res.status}`);
+      }
       let html = res.ok ? await res.text() : "", ld = null;
       for (let m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g))
         try {
@@ -1100,86 +1204,27 @@ function editManifest(input, edit) {
   let newPool = encodePool(pool, strings), out = Buffer.concat([b.subarray(0, poolAt), newPool, b.subarray(poolAt + pool.size)]);
   return out.writeUInt32LE(out.length, 4), { bytes: out, oldPackage: oldPkg, changes };
 }
+function renameTable(input, oldPkg, newPkg) {
+  if (input.length < 12 || input.readUInt16LE(0) !== 2)
+    throw Error("Not a resource table");
+  if (newPkg.length > 127)
+    throw Error(`The package name ${newPkg} is too long`);
+  let b = Buffer.from(input), n = 0;
+  for (let o = b.readUInt16LE(2);o + 8 <= b.length; ) {
+    let size = b.readUInt32LE(o + 4);
+    if (size < 8)
+      throw Error("Damaged resource table");
+    if (b.readUInt16LE(o) === 512 && b.toString("utf16le", o + 12, o + 268).split("\x00")[0] === oldPkg)
+      b.fill(0, o + 12, o + 268), b.write(newPkg, o + 12, "utf16le"), n++;
+    o += size;
+  }
+  return n ? b : null;
+}
 
 // engine/apkpure.ts
 import { createReadStream, mkdirSync as mkdirSync3, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-function decode(b) {
-  let out = /* @__PURE__ */ new Map, i = 0, varint = () => {
-    let r = 0;
-    for (let s = 0;; s += 7) {
-      if (i >= b.length)
-        throw Error("truncated");
-      let x = b[i++];
-      if (r += (x & 127) * 2 ** s, x < 128)
-        return r;
-    }
-  };
-  while (i < b.length) {
-    let tag = varint(), kind = tag & 7, v;
-    if (kind === 0)
-      v = varint();
-    else {
-      let n = kind === 2 ? varint() : kind === 1 ? 8 : kind === 5 ? 4 : NaN;
-      if (!(i + n <= b.length))
-        throw Error("truncated");
-      v = b.subarray(i, i + n), i += n;
-    }
-    let f = Math.floor(tag / 8);
-    out.set(f, [...out.get(f) || [], v]);
-  }
-  return out;
-}
-var all = (m, f) => (m?.get(f) || []).filter((v) => typeof v !== "number"), sub = (m, f) => all(m, f)[0] ? decode(all(m, f)[0]) : null, text = (m, f) => all(m, f)[0] ? (/* @__PURE__ */ new TextDecoder()).decode(all(m, f)[0]) : "";
-function parseListing(bytes, pkg) {
-  let out = [];
-  for (let raw of all(sub(sub(decode(bytes), 1), 7), 2)) {
-    let entry = decode(raw);
-    if (text(entry, 1) !== "version_list")
-      continue;
-    let app = sub(sub(entry, 3), 2), file = sub(app, 24), v = {
-      version: text(app, 6),
-      versionCode: text(app, 5),
-      cert: text(app, 7).toLowerCase(),
-      type: text(file, 8),
-      url: text(file, 9),
-      size: Number(file?.get(4)?.[0] || 0),
-      sha1: text(file, 3).toLowerCase(),
-      date: text(app, 36)
-    };
-    if (text(app, 4) === pkg && v.version && /^https:\/\//.test(v.url) && /^[0-9a-f]{40}$/.test(v.sha1))
-      out.push(v);
-  }
-  return out;
-}
-var cache = /* @__PURE__ */ new Map;
-function apkpureVariants(pkg) {
-  let p = cache.get(pkg);
-  if (!p)
-    p = fetchVariants(pkg), p.catch(() => cache.delete(pkg)), cache.set(pkg, p);
-  return p;
-}
-async function fetchVariants(pkg) {
-  let url = `https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=${encodeURIComponent(pkg)}`, headers = { "x-cv": "3172501", "x-sv": "36", "x-abis": "arm64-v8a,armeabi-v7a,armeabi,x86,x86_64", "x-gp": "1" };
-  for (let i = 0;; i++) {
-    let r = await fetch(url, { headers });
-    if (r.ok) {
-      let list = parseListing(new Uint8Array(await r.arrayBuffer()), pkg);
-      if (!list.length)
-        throw Error(`APKPure lists no versions for ${pkg}`);
-      return list;
-    }
-    if (i >= 2 || r.status < 500 && r.status !== 429)
-      throw Error(`APKPure's version list for ${pkg} responded ${r.status}`);
-    await new Promise((res) => setTimeout(res, 5000 * (i + 1)));
-  }
-}
-function regularVersions(list) {
-  let regular = list.filter((v) => !/-(SECONDARY|EXTENDED)$/.test(v));
-  return sortVersionsDesc(regular.length ? regular : list);
-}
-var apkpureVersions = async (pkg) => regularVersions((await apkpureVariants(pkg)).map((v) => v.version));
 async function remoteZipNames(url, size) {
   let part = async (from, to) => {
     let r = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } });
@@ -1544,7 +1589,7 @@ async function brandWithPatches(app, index, selected) {
     return s;
   }, brand = findPatch(index, "Custom branding", app.packageName), opts = brand?.options || [], nameKey = opts.find((o) => /name/i.test(o.key))?.key, iconKey = opts.find((o) => /custom ?icon/i.test(o.key))?.key, fg = c.icon?.path?.replace(/\.png$/, "-fg.png"), canIcon = Boolean(c.icon && iconKey && fg && existsSync3(fg)), chosen = selected.some((x) => x.name === "Custom branding"), appIconKey = opts.find((o) => /^appIcon$/i.test(o.key))?.key;
   if (brand && chosen && !canIcon && !appIconKey && !(c.name && nameKey))
-    return selected.splice(selected.findIndex((x) => x.name === "Custom branding"), 1), info("Skipping Custom branding: without a custom name or icon it would only replace the app icon"), done;
+    selected.splice(selected.findIndex((x) => x.name === "Custom branding"), 1), info("Skipping Custom branding: without a custom name or icon it would only replace the app icon"), chosen = !1;
   if (brand && chosen && !canIcon && !appIconKey)
     warn("Custom branding replaces the app icon with the patcher's own; set an icon under Name & icon to choose it yourself");
   if (brand && chosen && !canIcon && appIconKey) {
@@ -1573,9 +1618,9 @@ async function brandWithPatches(app, index, selected) {
   let branded = selected.find((x) => x.name === "Custom branding"), label = readJson(`${WORK}/input.json`, {}).label;
   if (brand && branded && nameKey && !branded.options[nameKey] && label)
     branded.options[nameKey] = label, info(`Custom branding: keeping the original name "${label}"`);
-  let pkgPatch = c.packageName && c.packageName !== app.packageName ? findPatch(index, "Change package name", app.packageName) : null, pkgKey = pkgPatch?.options?.find((o) => /package/i.test(o.key))?.key;
+  let pkgPatch = c.packageName && c.packageName !== app.packageName ? findPatch(index, app.tool === "morphe" ? "Clone app" : "Change package name", app.packageName) : null, pkgKey = pkgPatch?.options?.find((o) => /package/i.test(o.key))?.key;
   if (pkgPatch && pkgKey) {
-    let s = select("Change package name");
+    let s = select(pkgPatch.name);
     s.options[pkgKey] = c.packageName;
     for (let o of pkgPatch.options || [])
       if (/providers|permissions/i.test(o.key) && s.options[o.key] === void 0)
@@ -1650,6 +1695,14 @@ async function patch(appId) {
   }
   if (!existsSync3(out))
     throw Error("Patching produced no APK");
+  let wish = app.customize?.packageName;
+  if (wish && readJson(`${WORK}/branding.json`, {}).packageName) {
+    let got = (await apkInfo(out)).packageName;
+    if (got === app.packageName)
+      throw Error(`The app is still called ${got}, not ${wish}`);
+    if (got !== wish)
+      info(`The package is called ${got}: the patches need it that way for the Google sign-in`);
+  }
   ok(`Patched APK ready (${(statSync(out).size / 1048576).toFixed(1)} MB)`), copyFileSync2(out, `${WORK}/current.apk`), writeJson(`${WORK}/patched.json`, { patchVersion: p.patchVersion });
 }
 var xmlEscape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "\\'");
@@ -1699,7 +1752,13 @@ async function editCompiled(change) {
   let apk = resolve(`${WORK}/current.apk`), tmp = `${WORK}/manifest-edit`;
   rmSync2(tmp, { recursive: !0, force: !0 }), mkdirSync4(tmp, { recursive: !0 }), await run("python3", ["-I", "-c", 'import sys,zipfile;open(sys.argv[2],"wb").write(zipfile.ZipFile(sys.argv[1]).read("AndroidManifest.xml"))', apk, `${tmp}/AndroidManifest.xml`], { quiet: !0 });
   let r = editManifest(readFileSync3(`${tmp}/AndroidManifest.xml`), change);
-  writeFileSync2(`${tmp}/AndroidManifest.xml`, r.bytes), await run("zip", ["-q", apk, "AndroidManifest.xml"], { cwd: tmp, quiet: !0 });
+  if (writeFileSync2(`${tmp}/AndroidManifest.xml`, r.bytes), await run("zip", ["-q", apk, "AndroidManifest.xml"], { cwd: tmp, quiet: !0 }), change.packageName && change.packageName !== r.oldPackage) {
+    let table = `${tmp}/resources.arsc`;
+    await run("python3", ["-I", "-c", 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);n="resources.arsc";open(sys.argv[2],"wb").write(z.read(n) if n in z.namelist() else b"")', apk, table], { quiet: !0 });
+    let renamed = statSync(table).size ? renameTable(readFileSync3(table), r.oldPackage, change.packageName) : null;
+    if (renamed)
+      writeFileSync2(table, renamed), await run("zip", ["-q", "-0", apk, "resources.arsc"], { cwd: tmp, quiet: !0 }), r.changes.push("resources moved to the new package name");
+  }
   for (let ch of r.changes)
     ok(ch.charAt(0).toUpperCase() + ch.slice(1));
   return apkInfo(apk);
@@ -1785,7 +1844,9 @@ async function customize(appId) {
       throw e;
     dropConfigs(resDir, bad), info("Rebuilding APK again"), await run("java", ["-jar", apktool, "b", "-o", `${WORK}/customized.apk`, dec]);
   }
-  copyFileSync2(`${WORK}/customized.apk`, `${WORK}/current.apk`), ok("Customized APK ready");
+  if (copyFileSync2(`${WORK}/customized.apk`, `${WORK}/current.apk`), c.packageName && (await apkInfo(`${WORK}/current.apk`)).packageName !== c.packageName)
+    await editCompiled({ packageName: c.packageName });
+  ok("Customized APK ready");
 }
 async function sign(appId) {
   let bt = buildTools(), alias = loadConfig().settings.signing?.alias || env.RELEVANCE_KEY_ALIAS || "relevance", ks = `${WORK}/keystore.p12`;
@@ -2066,7 +2127,7 @@ function pagesUrlFor(cfg, fullName) {
   return `https://${owner.toLowerCase()}.github.io/${repo}`;
 }
 function finalPackage(app, st) {
-  return app.customize?.packageName || st.current?.apk.split("_")[0] || app.packageName;
+  return st.current?.apk.match(/^(.+?)(?:_\d+_[0-9a-f]+)?\.apk$/)?.[1] || app.customize?.packageName || app.packageName;
 }
 
 // engine/site.ts
