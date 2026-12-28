@@ -1,8 +1,15 @@
 {
   "appId": "x",
-  "status": "failed",
+  "status": "building",
   "releases": [],
   "history": [
+    {
+      "runId": 52297381190,
+      "version": "12.53.0-prod.01",
+      "status": "running",
+      "at": "2026-12-28T12:43:17.284Z",
+      "trigger": "manual"
+    },
     {
       "runId": 52296885861,
       "version": "11.80.0-release.0",
@@ -20,7 +27,7 @@
       "error": "No release asset matching /\\.(rvp|jar)$/i in oxcl/relevance"
     }
   ],
-  "targetVersion": "11.80.0-release.0",
+  "targetVersion": "12.53.0-prod.01",
   "sourceCert": {
     "sha256": [
       "0fd9a0cfb07b65950997b4eaebdc53931392391aa406538a3b04073bc2ce2fe9",
