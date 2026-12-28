@@ -510,5 +510,7 @@
   },
   "configHash": "27539acf744429a7",
   "patchVersion": "2.8.0",
-  "attention": null
+  "attention": null,
+  "checkedAt": "2026-12-28T13:44:04.883Z",
+  "latestAvailable": "21.51.370"
 }
