@@ -1,14 +1,15 @@
 {
   "appId": "x",
-  "status": "building",
+  "status": "failed",
   "releases": [],
   "history": [
     {
       "runId": 52296885861,
       "version": "11.80.0-release.0",
-      "status": "running",
+      "status": "failure",
       "at": "2026-12-28T12:40:14.711Z",
-      "trigger": "manual"
+      "trigger": "manual",
+      "error": "feed-filter-1.mpp is a patch for Morphe, but the app is built with ReVanced. Switch the app to Morphe"
     },
     {
       "runId": 52259895227,
@@ -32,15 +33,15 @@
   "failed": {
     "key": "11.80.0-release.0|true|v6.2.1|8c4e184e5c24a8f3",
     "kind": "build-failed",
-    "count": 1
+    "count": 2
   },
   "attention": {
     "kind": "build-failed",
-    "message": "Building version 11.80.0-release.0 failed during \"patch\". The last good build stays published.",
-    "at": "2026-12-28T08:50:38.336Z",
+    "message": "Building version 11.80.0-release.0 failed during \"patch\".",
+    "at": "2026-12-28T12:41:11.356Z",
     "version": "11.80.0-release.0",
     "details": [
-      "No release asset matching /\\.(rvp|jar)$/i in oxcl/relevance"
+      "feed-filter-1.mpp is a patch for Morphe, but the app is built with ReVanced. Switch the app to Morphe"
     ]
   }
 }
