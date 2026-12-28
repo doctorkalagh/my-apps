@@ -1,8 +1,15 @@
 {
   "appId": "x",
-  "status": "failed",
+  "status": "building",
   "releases": [],
   "history": [
+    {
+      "runId": 52296885861,
+      "version": "11.80.0-release.0",
+      "status": "running",
+      "at": "2026-12-28T12:40:14.711Z",
+      "trigger": "manual"
+    },
     {
       "runId": 52259895227,
       "version": "11.80.0-release.0",
