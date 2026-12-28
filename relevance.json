@@ -1033,6 +1033,69 @@
       "updatedAt": "2026-12-27T22:22:50.391Z",
       "iconUrl": "https://image-eo.winudf.com/v2/image1/Y29tLmdvb2dsZS5hbmRyb2lkLnlvdXR1YmVfaWNvbl8xNzgwNDE4NDgzXzA0OA/icon.png?w=512&fakeurl=1",
       "patchSourceId": "morphe"
+    },
+    {
+      "id": "instagram",
+      "name": "Instagram",
+      "packageName": "com.instagram.android",
+      "source": {
+        "type": "apkpure",
+        "url": "https://apkpure.com/app/com.instagram.android"
+      },
+      "tool": "revanced",
+      "patches": [
+        {
+          "name": "Hide ads"
+        },
+        {
+          "name": "Disable analytics"
+        },
+        {
+          "name": "Remove build expired popup"
+        },
+        {
+          "name": "Sanitize sharing links"
+        },
+        {
+          "name": "Limit feed to followed profiles"
+        },
+        {
+          "name": "Hide explore feed"
+        },
+        {
+          "name": "Hide suggested content"
+        },
+        {
+          "name": "Open links externally"
+        },
+        {
+          "name": "Disable Reels scrolling"
+        },
+        {
+          "name": "Disable Reels auto-scroll"
+        }
+      ],
+      "customPatches": [],
+      "customize": {},
+      "listing": {
+        "summary": "Developed by Instagram at Meta, it brings together creative formats and…",
+        "description": "<p>Developed by Instagram at Meta, it brings together creative formats and discovery in one place. Users can post to Feed, capture quick Stories, record Reels, or drop short Notes to stay in touch with friends and creators. Explore helps you find new interests, while built-in messaging keeps conversati</p>",
+        "category": "System",
+        "website": "https://apkpure.net/app/com.instagram.android",
+        "screenshots": [
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fU2NyZWVuc2hvdF8yMDI1MDcyMy0xNTI0MjJfSW5zdGFncmFtLmpwZ18xNzUzMjU1NjM5OTQy/screen-0.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fU2NyZWVuc2hvdF8yMDI1MDcyMy0xNTI0NDBfSW5zdGFncmFtLmpwZ18xNzUzMjU1NjQ0Nzgx/screen-1.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fU2NyZWVuc2hvdF8yMDI1MDcyMy0xNTIyNDdfSW5zdGFncmFtLmpwZ18xNzUzMjU1NjU0MzQ5/screen-2.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fU2NyZWVuc2hvdF8yMDI1MDcyMy0xNTIzMjJfSW5zdGFncmFtLmpwZ18xNzUzMjU1NjM1NTQz/screen-3.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fU2NyZWVuc2hvdF8yMDI1MDcyMy0xNTI0NTJfSW5zdGFncmFtLmpwZ18xNzUzMjU1NjQ5MDQ4/screen-4.jpg?h=1280&fakeurl=1&type=.jpg"
+        ]
+      },
+      "enabled": true,
+      "createdAt": "2026-12-28T08:04:59.684Z",
+      "patchSourceId": "revanced",
+      "pin": null,
+      "updatedAt": "2026-12-28T08:04:59.685Z",
+      "iconUrl": "https://image.winudf.com/v2/image1/Y29tLmluc3RhZ3JhbS5hbmRyb2lkX2ljb25fMTc4MTU1NTk2M18wNDU/icon.png?w=512&fakeurl=1"
     }
   ]
 }
