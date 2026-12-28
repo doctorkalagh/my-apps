@@ -1,16 +1,16 @@
 {
   "appId": "youtube-de",
-  "status": "building",
+  "status": "ok",
   "releases": [
     {
       "version": "21.23.492",
       "versionCode": 1561177001,
       "tag": "youtube-de-21.23.492-4d1db2",
-      "date": "2026-12-27T22:24:08.818Z",
-      "size": 217840867,
-      "sha256": "82b6a6a11289aa868740714d4dd13efdd8bd5ceb81ac437c01124961128ae308",
-      "apk": "com.google.android.youtube.clone_1561177001_4d1db2.apk",
-      "url": "https://github.com/doctorkalagh/my-apps/releases/download/youtube-de-21.23.492-4d1db2/com.google.android.youtube.clone_1561177001_4d1db2.apk",
+      "date": "2026-12-28T02:57:20.802Z",
+      "size": 217840843,
+      "sha256": "67e1e4223a8cc445e9ab41de84777dd3682f71455c56191dc9b5b7bb41be6c55",
+      "apk": "app.morphe.com.google.android.youtube.clone_1561177001_4d1db2.apk",
+      "url": "https://github.com/doctorkalagh/my-apps/releases/download/youtube-de-21.23.492-4d1db2/app.morphe.com.google.android.youtube.clone_1561177001_4d1db2.apk",
       "patches": [
         "AI channel filter",
         "Add to queue",
@@ -166,9 +166,10 @@
     {
       "runId": 52213053209,
       "version": "21.23.492",
-      "status": "running",
+      "status": "success",
       "at": "2026-12-28T02:56:04.988Z",
-      "trigger": "manual"
+      "trigger": "manual",
+      "durationMs": 75976
     },
     {
       "runId": 52180626468,
@@ -193,11 +194,11 @@
     "version": "21.23.492",
     "versionCode": 1561177001,
     "tag": "youtube-de-21.23.492-4d1db2",
-    "date": "2026-12-27T22:24:08.818Z",
-    "size": 217840867,
-    "sha256": "82b6a6a11289aa868740714d4dd13efdd8bd5ceb81ac437c01124961128ae308",
-    "apk": "com.google.android.youtube.clone_1561177001_4d1db2.apk",
-    "url": "https://github.com/doctorkalagh/my-apps/releases/download/youtube-de-21.23.492-4d1db2/com.google.android.youtube.clone_1561177001_4d1db2.apk",
+    "date": "2026-12-28T02:57:20.802Z",
+    "size": 217840843,
+    "sha256": "67e1e4223a8cc445e9ab41de84777dd3682f71455c56191dc9b5b7bb41be6c55",
+    "apk": "app.morphe.com.google.android.youtube.clone_1561177001_4d1db2.apk",
+    "url": "https://github.com/doctorkalagh/my-apps/releases/download/youtube-de-21.23.492-4d1db2/app.morphe.com.google.android.youtube.clone_1561177001_4d1db2.apk",
     "patches": [
       "AI channel filter",
       "Add to queue",
