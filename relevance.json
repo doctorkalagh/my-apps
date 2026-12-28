@@ -1096,6 +1096,54 @@
       "pin": null,
       "updatedAt": "2026-12-28T08:04:59.685Z",
       "iconUrl": "https://image.winudf.com/v2/image1/Y29tLmluc3RhZ3JhbS5hbmRyb2lkX2ljb25fMTc4MTU1NTk2M18wNDU/icon.png?w=512&fakeurl=1"
+    },
+    {
+      "id": "x",
+      "name": "X",
+      "packageName": "com.twitter.android",
+      "source": {
+        "type": "apkpure",
+        "url": "https://apkpure.com/app/com.twitter.android"
+      },
+      "tool": "revanced",
+      "patches": [
+        {
+          "name": "Unlock downloads"
+        },
+        {
+          "name": "Dynamic color"
+        },
+        {
+          "name": "Hide ads"
+        },
+        {
+          "name": "Hide recommended users"
+        },
+        {
+          "name": "Sanitize sharing links"
+        }
+      ],
+      "customPatches": [],
+      "customize": {},
+      "listing": {
+        "summary": "The X app blends live posts with Grok, an AI assistant that adds instant…",
+        "description": "<p>The X app blends live posts with Grok, an AI assistant that adds instant context while you browse, watch, and chat. It brings breaking updates, tailored topic feeds, and flexible creation tools into one place, so you can follow events as they unfold and contribute in seconds. Below are the highlight</p>",
+        "category": "System",
+        "website": "https://apkpure.net/app/com.twitter.android",
+        "screenshots": [
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fcGhvdG9fNV8yMDI1LTExLTIxXzE2LTQ4LTQ4LmpwZ18xNzYzNzE0OTg3OTYy/screen-0.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fcGhvdG9fMl8yMDI1LTExLTIxXzE2LTQ4LTQ4LmpwZ18xNzYzNzE0OTg3Njc0/screen-1.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fcGhvdG9fMV8yMDI1LTExLTIxXzE2LTQ4LTQ4LmpwZ18xNzYzNzE0OTg2OTI3/screen-2.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fcGhvdG9fNF8yMDI1LTExLTIxXzE2LTQ4LTQ4LmpwZ18xNzYzNzE0OTg3Mzkw/screen-3.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image.winudf.com/v2/user/admin/YWRtaW5fcGhvdG9fM18yMDI1LTExLTIxXzE2LTQ4LTQ4LmpwZ18xNzYzNzE0OTg3Njg2/screen-4.jpg?h=1280&fakeurl=1&type=.jpg"
+        ]
+      },
+      "enabled": true,
+      "createdAt": "2026-12-28T08:05:35.061Z",
+      "patchSourceId": "revanced",
+      "pin": null,
+      "updatedAt": "2026-12-28T08:05:35.061Z",
+      "iconUrl": "https://image.winudf.com/v2/image1/Y29tLnR3aXR0ZXIuYW5kcm9pZF9pY29uX2lkXzE3Nzg2MDA5ODJfMDUz/icon.png?w=512&fakeurl=1"
     }
   ]
 }
