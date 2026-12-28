@@ -11,5 +11,14 @@
       "trigger": "manual"
     }
   ],
-  "targetVersion": "460.0.0.45.74"
+  "targetVersion": "460.0.0.45.74",
+  "sourceCert": {
+    "sha256": [
+      "3a10c50c18ba937506c2875e9047be74f8fd8b86fae2ff9feaa50a81fcb4c014",
+      "5f3e50f435583c9ae626302a71f7340044087a7e2c60adacfc254205a993e305",
+      "3257d599a49d2c961a471ca9843f59d341a405884583fc087df4237b733bbd6d"
+    ],
+    "firstSeen": "2026-12-28T08:06:10.403Z",
+    "version": "460.0.0.45.74"
+  }
 }
