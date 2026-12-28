@@ -1,14 +1,41 @@
 {
   "appId": "instagram",
-  "status": "building",
-  "releases": [],
+  "status": "ok",
+  "releases": [
+    {
+      "version": "425.0.0.47.61",
+      "versionCode": 383207226,
+      "tag": "instagram-425.0.0.47.61-714af7",
+      "date": "2026-12-28T11:53:15.175Z",
+      "size": 149330295,
+      "sha256": "d89070aa2e6dff2213f865868f273729d7ffbe65beef6567a8f7a6410b2c1958",
+      "apk": "com.instagram.android_383207226_714af7.apk",
+      "url": "https://github.com/doctorkalagh/my-apps/releases/download/instagram-425.0.0.47.61-714af7/com.instagram.android_383207226_714af7.apk",
+      "patches": [
+        "Hide ads",
+        "Disable analytics",
+        "Remove build expired popup",
+        "Sanitize sharing links",
+        "Limit feed to followed profiles",
+        "Hide explore feed",
+        "Hide suggested content",
+        "Open links externally",
+        "Disable Reels scrolling",
+        "Disable Reels auto-scroll"
+      ],
+      "tool": "revanced",
+      "patchVersion": "v6.2.1",
+      "sourceVersion": "425.0.0.47.61"
+    }
+  ],
   "history": [
     {
       "runId": 52289117543,
       "version": "425.0.0.47.61",
-      "status": "running",
+      "status": "success",
       "at": "2026-12-28T11:52:03.360Z",
-      "trigger": "manual"
+      "trigger": "manual",
+      "durationMs": 72003
     },
     {
       "runId": 52253296234,
@@ -29,19 +56,32 @@
     "firstSeen": "2026-12-28T08:06:10.403Z",
     "version": "460.0.0.45.74"
   },
-  "notice": "build-failed:460.0.0.45.74",
-  "failed": {
-    "key": "460.0.0.45.74|true|v6.2.1|4983934a45da2a21",
-    "kind": "build-failed",
-    "count": 1
+  "attention": null,
+  "current": {
+    "version": "425.0.0.47.61",
+    "versionCode": 383207226,
+    "tag": "instagram-425.0.0.47.61-714af7",
+    "date": "2026-12-28T11:53:15.175Z",
+    "size": 149330295,
+    "sha256": "d89070aa2e6dff2213f865868f273729d7ffbe65beef6567a8f7a6410b2c1958",
+    "apk": "com.instagram.android_383207226_714af7.apk",
+    "url": "https://github.com/doctorkalagh/my-apps/releases/download/instagram-425.0.0.47.61-714af7/com.instagram.android_383207226_714af7.apk",
+    "patches": [
+      "Hide ads",
+      "Disable analytics",
+      "Remove build expired popup",
+      "Sanitize sharing links",
+      "Limit feed to followed profiles",
+      "Hide explore feed",
+      "Hide suggested content",
+      "Open links externally",
+      "Disable Reels scrolling",
+      "Disable Reels auto-scroll"
+    ],
+    "tool": "revanced",
+    "patchVersion": "v6.2.1",
+    "sourceVersion": "425.0.0.47.61"
   },
-  "attention": {
-    "kind": "build-failed",
-    "message": "Building version 460.0.0.45.74 failed during \"patch\". The last good build stays published.",
-    "at": "2026-12-28T08:07:08.266Z",
-    "version": "460.0.0.45.74",
-    "details": [
-      "7 of 10 patches were not applied: Hide ads, Disable analytics, Remove build expired popup, Sanitize sharing links, Hide explore feed, Open links externally, Disable Reels scrolling"
-    ]
-  }
+  "configHash": "714af78eb68c0058",
+  "patchVersion": "v6.2.1"
 }
