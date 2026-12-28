@@ -1,0 +1,15 @@
+{
+  "appId": "x",
+  "status": "building",
+  "releases": [],
+  "history": [
+    {
+      "runId": 52259895227,
+      "version": "11.80.0-release.0",
+      "status": "running",
+      "at": "2026-12-28T08:48:41.500Z",
+      "trigger": "manual"
+    }
+  ],
+  "targetVersion": "11.80.0-release.0"
+}
