@@ -11,5 +11,13 @@
       "trigger": "manual"
     }
   ],
-  "targetVersion": "11.80.0-release.0"
+  "targetVersion": "11.80.0-release.0",
+  "sourceCert": {
+    "sha256": [
+      "0fd9a0cfb07b65950997b4eaebdc53931392391aa406538a3b04073bc2ce2fe9",
+      "3257d599a49d2c961a471ca9843f59d341a405884583fc087df4237b733bbd6d"
+    ],
+    "firstSeen": "2026-12-28T08:50:34.446Z",
+    "version": "11.80.0-release.0"
+  }
 }
