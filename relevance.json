@@ -1628,6 +1628,271 @@
       "pin": null,
       "updatedAt": "2026-12-29T11:19:46.364Z",
       "iconUrl": "https://image-eo.winudf.com/v2/image1/Y29tLnJlZGRpdC5mcm9udHBhZ2VfaWNvbl8xNzgxNTYwOTQ1XzA2Mg/icon.png?w=512&fakeurl=1"
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "packageName": "org.telegram.messenger",
+      "source": {
+        "type": "apkpure",
+        "url": "https://apkpure.com/app/org.telegram.messenger"
+      },
+      "tool": "morphe",
+      "patches": [
+        {
+          "name": "Hide ads"
+        },
+        {
+          "name": "Hide sponsored proxy channel"
+        },
+        {
+          "name": "Disable analytics"
+        },
+        {
+          "name": "Test server sign-in"
+        },
+        {
+          "name": "Hide popular apps"
+        },
+        {
+          "name": "Disable pull to archive"
+        },
+        {
+          "name": "Auto-forwarding rules"
+        },
+        {
+          "name": "Hide blocked users in groups"
+        },
+        {
+          "name": "Allow chat blur on slower phones"
+        },
+        {
+          "name": "Bot token sign-in"
+        },
+        {
+          "name": "Disable call debug upload"
+        },
+        {
+          "name": "Gallery camera on tap"
+        },
+        {
+          "name": "Hide gallery camera tile"
+        },
+        {
+          "name": "Start the camera on the rear lens"
+        },
+        {
+          "name": "Keep captions with their photos"
+        },
+        {
+          "name": "Hide channel bar buttons"
+        },
+        {
+          "name": "Disable pull to next channel"
+        },
+        {
+          "name": "Disable chat swipe actions"
+        },
+        {
+          "name": "Chat preview buttons"
+        },
+        {
+          "name": "Folders by chat type"
+        },
+        {
+          "name": "Hide Premium, gifts and Stars"
+        },
+        {
+          "name": "Quiet contacts nag"
+        },
+        {
+          "name": "Hide contacts on Telegram"
+        },
+        {
+          "name": "Never send an uncropped photo"
+        },
+        {
+          "name": "Keep deleted messages"
+        },
+        {
+          "name": "Disable double-tap reactions"
+        },
+        {
+          "name": "Faster downloads"
+        },
+        {
+          "name": "Disable draft link previews"
+        },
+        {
+          "name": "Repair Firebase push registration"
+        },
+        {
+          "name": "Hide folder tab counters"
+        },
+        {
+          "name": "Use system font"
+        },
+        {
+          "name": "Hide sender names when forwarding"
+        },
+        {
+          "name": "Free proxies"
+        },
+        {
+          "name": "Hide greeting stickers"
+        },
+        {
+          "name": "Turn off haptic feedback"
+        },
+        {
+          "name": "Holiday look all year"
+        },
+        {
+          "name": "Show user and chat IDs"
+        },
+        {
+          "name": "Bypass integrity check"
+        },
+        {
+          "name": "Hide keyboard on scroll"
+        },
+        {
+          "name": "Hide messages by keyword"
+        },
+        {
+          "name": "Open links externally"
+        },
+        {
+          "name": "Strip link tracking"
+        },
+        {
+          "name": "Lyrics and song dates"
+        },
+        {
+          "name": "Hide Contacts tab"
+        },
+        {
+          "name": "Add Repeat to the message menu"
+        },
+        {
+          "name": "My messages"
+        },
+        {
+          "name": "Ignore mentions in muted chats"
+        },
+        {
+          "name": "Silence people outside your contacts"
+        },
+        {
+          "name": "Exact numbers"
+        },
+        {
+          "name": "Use normal paste"
+        },
+        {
+          "name": "Hide phone number"
+        },
+        {
+          "name": "Hide Telegram Features and Invite Friends"
+        },
+        {
+          "name": "Proxy in the chat list menu"
+        },
+        {
+          "name": "Turn off reaction effects"
+        },
+        {
+          "name": "Hide recommendations"
+        },
+        {
+          "name": "Bypass channel restrictions"
+        },
+        {
+          "name": "Save downloaded files"
+        },
+        {
+          "name": "Suppress screenshot notification"
+        },
+        {
+          "name": "Hide Send as button"
+        },
+        {
+          "name": "Ask before sending a sticker"
+        },
+        {
+          "name": "HushTelegram settings"
+        },
+        {
+          "name": "Reveal spoilers"
+        },
+        {
+          "name": "Hide time on stickers"
+        },
+        {
+          "name": "Change sticker size"
+        },
+        {
+          "name": "Hide Stories"
+        },
+        {
+          "name": "Hide promotional banners"
+        },
+        {
+          "name": "Swipe back on profiles"
+        },
+        {
+          "name": "Text direction"
+        },
+        {
+          "name": "AMOLED black"
+        },
+        {
+          "name": "Message times with seconds"
+        },
+        {
+          "name": "Hide translate bar"
+        },
+        {
+          "name": "Translate with an outside service"
+        },
+        {
+          "name": "UnifiedPush notifications"
+        },
+        {
+          "name": "Disable update checks"
+        },
+        {
+          "name": "Voice messages in the music player"
+        },
+        {
+          "name": "Play voice messages one at a time"
+        },
+        {
+          "name": "Keep videos muted on volume keys"
+        }
+      ],
+      "customPatches": [],
+      "customize": {},
+      "listing": {
+        "summary": "Telegram stands out for true multi-device sync that works without keeping your…",
+        "description": "<p>Telegram stands out for true multi-device sync that works without keeping your phone online. From private chats to bustling communities, it stays quick even on weak connections. If you plan to download Telegram for Android, here is what stands out:Cloud sync across phone, tablet, desktop, and web wi</p>",
+        "category": "System",
+        "website": "https://apkpure.net/app/org.telegram.messenger",
+        "screenshots": [
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fUlJSUi5qcGdfMTc0ODUwMTk4NTI0MA/screen-0.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMTMuamZpZl8xNzYzNzIwNzE1Njk1/screen-1.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fRUVFRS5qcGdfMTc0ODUwMTk2NTM0Mg/screen-2.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fUVFRUS5qcGdfMTc0ODUwMTk3NzUzMg/screen-3.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMTIuamZpZl8xNzYzNzIwNzE1NzYz/screen-4.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMTEuamZpZl8xNzYzNzIwNzE0OTc0/screen-5.jpg?h=1280&fakeurl=1&type=.jpg"
+        ]
+      },
+      "enabled": true,
+      "createdAt": "2026-12-29T11:21:38.648Z",
+      "patchSourceId": "hushtelegram",
+      "pin": null,
+      "updatedAt": "2026-12-29T11:21:38.648Z",
+      "iconUrl": "https://image-eo.winudf.com/v2/image1/b3JnLnRlbGVncmFtLm1lc3Nlbmdlcl9pY29uXzE3ODA5OTQ1NTlfMDM0/icon.png?w=512&fakeurl=1"
     }
   ]
 }
