@@ -1,0 +1,15 @@
+{
+  "appId": "reddit",
+  "status": "building",
+  "releases": [],
+  "history": [
+    {
+      "runId": 52509495873,
+      "version": "2026.24.0",
+      "status": "running",
+      "at": "2026-12-29T11:20:27.998Z",
+      "trigger": "manual"
+    }
+  ],
+  "targetVersion": "2026.24.0"
+}
