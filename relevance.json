@@ -1289,6 +1289,345 @@
       "pin": null,
       "updatedAt": "2026-12-28T12:42:55.051Z",
       "iconUrl": "https://image.winudf.com/v2/image1/Y29tLnR3aXR0ZXIuYW5kcm9pZF9pY29uX2lkXzE3Nzg2MDA5ODJfMDUz/icon.png?w=512&fakeurl=1"
+    },
+    {
+      "id": "reddit",
+      "name": "Reddit",
+      "packageName": "com.reddit.frontpage",
+      "source": {
+        "type": "apkpure",
+        "url": "https://apkpure.com/app/com.reddit.frontpage"
+      },
+      "tool": "morphe",
+      "patches": [
+        {
+          "name": "Always show Hide"
+        },
+        {
+          "name": "App icon"
+        },
+        {
+          "name": "AutoModerator comments"
+        },
+        {
+          "name": "Change start page"
+        },
+        {
+          "name": "Chat bubbles"
+        },
+        {
+          "name": "Collapse all comments"
+        },
+        {
+          "name": "Collapsed page headers"
+        },
+        {
+          "name": "Colorize comment indent lines"
+        },
+        {
+          "name": "Comment emoji reply"
+        },
+        {
+          "name": "Content-type filter"
+        },
+        {
+          "name": "Copy text"
+        },
+        {
+          "name": "Custom Feeds sidebar row"
+        },
+        {
+          "name": "Custom font"
+        },
+        {
+          "name": "Customize navigation bar"
+        },
+        {
+          "name": "Customize post layout"
+        },
+        {
+          "name": "Default video quality"
+        },
+        {
+          "name": "Disable bottom bar auto-hide"
+        },
+        {
+          "name": "Disable home feed auto-refresh"
+        },
+        {
+          "name": "Disable modern home"
+        },
+        {
+          "name": "Disable post detail swipe"
+        },
+        {
+          "name": "Disable refresh on back to exit"
+        },
+        {
+          "name": "Disable screenshot popup"
+        },
+        {
+          "name": "Disable swipe to delete notifications"
+        },
+        {
+          "name": "Disable trackers"
+        },
+        {
+          "name": "Double-tap to upvote"
+        },
+        {
+          "name": "Downloads"
+        },
+        {
+          "name": "Enable debugging"
+        },
+        {
+          "name": "Feed auto-scroll"
+        },
+        {
+          "name": "Feed media max height"
+        },
+        {
+          "name": "Finer text size"
+        },
+        {
+          "name": "Fix NSFW warnings and unintended reveals"
+        },
+        {
+          "name": "Flair filters"
+        },
+        {
+          "name": "Force system font"
+        },
+        {
+          "name": "Full width feed media"
+        },
+        {
+          "name": "Full-screen reply"
+        },
+        {
+          "name": "Hide Answers preview"
+        },
+        {
+          "name": "Hide Ask button"
+        },
+        {
+          "name": "Hide People also search for section"
+        },
+        {
+          "name": "Hide Related Posts section"
+        },
+        {
+          "name": "Hide Trending shelves"
+        },
+        {
+          "name": "Hide Videos for you shelf"
+        },
+        {
+          "name": "Hide ads"
+        },
+        {
+          "name": "Hide comment flairs and badges"
+        },
+        {
+          "name": "Hide communities shelf"
+        },
+        {
+          "name": "Hide community highlights"
+        },
+        {
+          "name": "Hide community menu badge"
+        },
+        {
+          "name": "Hide exit hint"
+        },
+        {
+          "name": "Hide home tabs"
+        },
+        {
+          "name": "Hide in-app toasts"
+        },
+        {
+          "name": "Hide interactive posts"
+        },
+        {
+          "name": "Hide media viewer components"
+        },
+        {
+          "name": "Hide navigation buttons"
+        },
+        {
+          "name": "Hide pinned posts"
+        },
+        {
+          "name": "Hide post buttons"
+        },
+        {
+          "name": "Hide search bar logo"
+        },
+        {
+          "name": "Hide sidebar components"
+        },
+        {
+          "name": "Hide suspension banner"
+        },
+        {
+          "name": "Hide viewed posts"
+        },
+        {
+          "name": "High quality avatars"
+        },
+        {
+          "name": "High-contrast navigation buttons"
+        },
+        {
+          "name": "Home feed tabs"
+        },
+        {
+          "name": "Immersive mode"
+        },
+        {
+          "name": "Keep feed position"
+        },
+        {
+          "name": "Keep media viewer in subreddit"
+        },
+        {
+          "name": "Keyword filters"
+        },
+        {
+          "name": "Media viewer black background"
+        },
+        {
+          "name": "Media viewer fade"
+        },
+        {
+          "name": "Navigation icon size"
+        },
+        {
+          "name": "Navigation label size"
+        },
+        {
+          "name": "Open links directly"
+        },
+        {
+          "name": "Open links externally"
+        },
+        {
+          "name": "Open system share sheet"
+        },
+        {
+          "name": "Permanently disable NSFW content"
+        },
+        {
+          "name": "Post quick buttons"
+        },
+        {
+          "name": "Post side panel"
+        },
+        {
+          "name": "Private browsing mode"
+        },
+        {
+          "name": "Recently visited community limit"
+        },
+        {
+          "name": "Redgifs audio"
+        },
+        {
+          "name": "Remember collapsed comments"
+        },
+        {
+          "name": "Remove subreddit dialog"
+        },
+        {
+          "name": "Rounded post cards"
+        },
+        {
+          "name": "Sanitize sharing links"
+        },
+        {
+          "name": "Saved tab in Home"
+        },
+        {
+          "name": "Search hidden profiles"
+        },
+        {
+          "name": "See-through status bar"
+        },
+        {
+          "name": "Settings assistant"
+        },
+        {
+          "name": "Settings in sidebar"
+        },
+        {
+          "name": "Share post content"
+        },
+        {
+          "name": "Show flairs in home feed"
+        },
+        {
+          "name": "Show post text in feed"
+        },
+        {
+          "name": "Snap feed scrolling"
+        },
+        {
+          "name": "Spoof signature"
+        },
+        {
+          "name": "Start as guest"
+        },
+        {
+          "name": "Subreddit filters"
+        },
+        {
+          "name": "Swipe posts"
+        },
+        {
+          "name": "Swipe up for comments"
+        },
+        {
+          "name": "Tablet grid feed"
+        },
+        {
+          "name": "Theme"
+        },
+        {
+          "name": "Video picture-in-picture"
+        },
+        {
+          "name": "Video playback speed"
+        },
+        {
+          "name": "Volume key navigation"
+        }
+      ],
+      "customPatches": [],
+      "customize": {},
+      "listing": {
+        "summary": "Developed by reddit Inc., the Reddit app connects you to 100,000+ communities…",
+        "description": "<p>Developed by reddit Inc., the Reddit app connects you to 100,000+ communities sharing news, memes, advice, and ideas. Its threaded replies and voting system keep discussions timely and authentic, whether you’re reading headlines or exploring niche hobbies. For a quick look at what you get when you d</p>",
+        "category": "System",
+        "website": "https://apkpure.net/app/com.reddit.frontpage",
+        "screenshots": [
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fN2IzMzYwMzA2YTBhYWFjZTBmOWRhYjE4YTk0ZDRkYjVfNzIwLmpwZ18xNzQ1OTE4NzUzNzM2/screen-0.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMjBkNzA0ZWMwODA5MzJjMmQ2MDNiYjg3ODVlODZiMzRfNzIwLmpwZ18xNzQ1OTE4NzUyODgz/screen-1.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMjRmODI3OGJiNDA3ZGEyOWQ1MWMxOGYxY2NmMThkMDhfNzIwLmpwZ18xNzQ1OTE4NzUyODI1/screen-2.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMDUzNzU2OGJhNjc2M2ExOWI4YTViYTdlNTUwM2ZlNmNfNzIwLmpwZ18xNzQ1OTE4NzUzNjQw/screen-3.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMDk5YjQzY2Y3YzllNGYwZDNiMTU3MTE5MWU3NzI1MzBfNzIwLmpwZ18xNzQ1OTE4NzUzNzIz/screen-4.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMTRjMzA5NjJiZjk5NWYzNjNiM2M2NzU3NWU2M2I1NjlfNzIwLmpwZ18xNzQ1OTE4NzUzNzY1/screen-5.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fYjg4MjEyYWIxZjQ0NGNlMjFkODcwZTk5MTc0NGY5MTVfNzIwLmpwZ18xNzQ1OTE4NzUzODI1/screen-6.jpg?h=1280&fakeurl=1&type=.jpg",
+          "https://image-eo.winudf.com/v2/user/admin/YWRtaW5fMjdjNTU4NmNjN2RhZGYwN2M1MzczMDU1MGVmZDA4OTNfNzIwLmpwZ18xNzQ1OTE4NzUzODYx/screen-7.jpg?h=1280&fakeurl=1&type=.jpg"
+        ]
+      },
+      "enabled": true,
+      "createdAt": "2026-12-29T11:19:46.364Z",
+      "patchSourceId": "morphe",
+      "pin": null,
+      "updatedAt": "2026-12-29T11:19:46.364Z",
+      "iconUrl": "https://image-eo.winudf.com/v2/image1/Y29tLnJlZGRpdC5mcm9udHBhZ2VfaWNvbl8xNzgxNTYwOTQ1XzA2Mg/icon.png?w=512&fakeurl=1"
     }
   ]
 }
