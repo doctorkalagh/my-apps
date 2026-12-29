@@ -1,0 +1,15 @@
+{
+  "appId": "telegram",
+  "status": "building",
+  "releases": [],
+  "history": [
+    {
+      "runId": 52509802930,
+      "version": "13.4.6",
+      "status": "running",
+      "at": "2026-12-29T11:21:56.344Z",
+      "trigger": "manual"
+    }
+  ],
+  "targetVersion": "13.4.6"
+}
