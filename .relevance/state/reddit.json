@@ -11,5 +11,13 @@
       "trigger": "manual"
     }
   ],
-  "targetVersion": "2026.24.0"
+  "targetVersion": "2026.24.0",
+  "sourceCert": {
+    "sha256": [
+      "970b91143813b4c9d5f3634f672c9fcaa5621b4efaaedafd6c235cbbb869736f",
+      "3257d599a49d2c961a471ca9843f59d341a405884583fc087df4237b733bbd6d"
+    ],
+    "firstSeen": "2026-12-29T11:21:11.327Z",
+    "version": "2026.24.0"
+  }
 }
