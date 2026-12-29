@@ -208,5 +208,7 @@
   },
   "configHash": "2697e89f1d3a9421",
   "patchVersion": "v0.0.29",
-  "attention": null
+  "attention": null,
+  "checkedAt": "2026-12-29T13:09:19.505Z",
+  "latestAvailable": "13.4.6"
 }
