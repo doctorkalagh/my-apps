@@ -256,5 +256,7 @@
   },
   "configHash": "423f3bf9ab9976a4",
   "patchVersion": "2.8.0",
-  "attention": null
+  "attention": null,
+  "checkedAt": "2026-12-29T13:09:17.196Z",
+  "latestAvailable": "2026.50.0"
 }
